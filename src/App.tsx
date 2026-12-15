@@ -4,6 +4,7 @@ import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, updateD
 import { auth, configured, db } from "./firebase";
 import * as pdfjsLib from "pdfjs-dist";
 import { createWorker } from "tesseract.js";
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 import { BookOpen, CalendarDays, CheckCircle2, Clock3, GraduationCap, LayoutDashboard, LogOut, Menu, Plus, Repeat2, Settings, Target, Trash2, X } from "lucide-react";
 type Item={id:string;type:string;title:string;subject?:string;date?:string;duration?:number;done?:boolean;notes?:string;createdAt?:number;startTime?:string};
 type Exam={id:string;title:string;subject:string;date:string};
