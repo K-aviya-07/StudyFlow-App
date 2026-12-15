@@ -3,8 +3,9 @@ import { createUserWithEmailAndPassword, onAuthStateChanged, sendPasswordResetEm
 import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, updateDoc } from "firebase/firestore";
 import { auth, configured, db } from "./firebase";
 import * as pdfjsLib from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { createWorker } from "tesseract.js";
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 import { BookOpen, CalendarDays, CheckCircle2, Clock3, GraduationCap, LayoutDashboard, LogOut, Menu, Plus, Repeat2, Settings, Target, Trash2, X } from "lucide-react";
 type Item={id:string;type:string;title:string;subject?:string;date?:string;duration?:number;done?:boolean;notes?:string;createdAt?:number;startTime?:string};
 type Exam={id:string;title:string;subject:string;date:string};
