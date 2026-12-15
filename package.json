@@ -10,7 +10,6 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "latest",
     "firebase": "^12.6.0",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^4.10.38",
