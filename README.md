@@ -1,42 +1,49 @@
 # StudyFlow
 
-A responsive React + TypeScript study planner, designed as an installable Progressive Web App for phones and computers.
+StudyFlow is a responsive React + TypeScript study planner that can be installed as a Progressive Web App on supported phones and computers.
 
-## Implemented in this repository
+## Features
 
-- Responsive desktop and mobile interface.
-- Email/password registration, login, logout and password-reset flow using Firebase Authentication.
-- Per-account Firestore collections under `users/{uid}`; Firestore rules restrict each user to their own documents.
-- Syllabus topic entry and a PDF import workflow with selectable-text extraction, OCR for scanned pages, and an editable preview before import.
-- Daily learning log with notes and time estimates.
-- Study and revision task entry with a basic consecutive time-slot view.
-- Task completion, exam date entry, dashboard summaries and basic analytics.
-- Opt-in browser notifications for due study/revision tasks while the app is open.
-- PWA manifest, service-worker generation and installable-app configuration.
-- GitHub Actions workflow for TypeScript checks and production build.
+- Responsive desktop and mobile layout.
+- Optional Firebase email/password authentication when the publisher configures Firebase.
+- Per-user Firestore data under `users/{uid}`, protected by the included Firestore rules.
+- Local offline mode using browser localStorage when Firebase is not configured. Local data stays in that browser profile on that device and is not account-protected or synced to other devices.
+- Manual syllabus topic entry with estimated study time.
+- PDF syllabus text extraction and OCR for scanned pages, with editable preview before importing.
+- Daily learning log with notes and estimated duration.
+- Study and revision task creation, completion tracking and timetable view.
+- Basic auto-planning: balances topics across subjects in rotation and fits their estimated durations into the chosen time window.
+- Daily pending list with carry-forward to the next day.
+- Examination calendar with add, edit and delete.
+- Basic progress analytics.
+- Opt-in browser reminders while the app is open.
+- PWA manifest and generated service worker for installation and static-asset offline caching.
 
-## One-time publisher setup (not student setup)
+## Data and accounts
 
-The shared Firebase project must be owned and configured by the app publisher. Students do **not** create Firebase projects.
+Two modes are available:
 
-1. Create one Firebase project.
-2. Enable Email/Password in Authentication.
-3. Create the Firestore database.
-4. Publish `firestore.rules`.
-5. Set the six `VITE_FIREBASE_*` web configuration values as deployment environment variables (see `.env.example`).
+1. **Offline mode:** choose “Continue on this device”. Data is stored in that browser's local storage. It does not sync to a different device and may be lost if browser storage is cleared.
+2. **Cloud account mode:** configure one shared Firebase project owned by the publisher. Students only create their StudyFlow account; they do not create Firebase projects. The same account can then sync its Firestore data across devices.
 
-The Firebase web config is intended for client use; Firestore security rules are what enforce per-user access. Never put Firebase Admin/service-account credentials in this frontend. Review the rules and test account isolation before inviting users.
+Cloud mode requires:
+- Firebase Authentication with Email/Password enabled.
+- A Firestore database.
+- The rules in `firestore.rules` published to that database.
+- These Vercel/build environment variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and `VITE_FIREBASE_APP_ID`.
+
+The Firebase web configuration is not an Admin credential. Never place Firebase service-account keys in frontend environment variables. Firestore rules must remain enabled to enforce user isolation.
 
 ## Local development
 
 ```sh
 npm install
-cp .env.example .env.local
-# Fill .env.local with the publisher's Firebase web app config
 npm run dev
 ```
 
-## Verify and build
+To run cloud mode locally, add the six Firebase web configuration values to `.env.local`.
+
+## Checks and build
 
 ```sh
 npm run typecheck
@@ -44,12 +51,10 @@ npm run build
 npm run preview
 ```
 
-GitHub stores source code; it does not itself provide the public app URL. Deploy the generated `dist/` directory to an HTTPS static host and configure the same environment variables there. Set the Firebase authorized domains and password-reset/redirect domains to the deployed host.
+## Known limitations
 
-## Important limits / remaining release work
-
-This commit is a development foundation, not a production-ready release. The PDF importer currently extracts text and proposes lines as topics; it does not yet semantically classify syllabus units reliably. The timetable currently lays tasks out consecutively and does not yet perform an optimized multi-subject allocation or robust overlap editing. The current exam screen is basic and does not yet support exam-topic linking or preparation progress. Pending-task carry-forward/history, detailed subject/unit hierarchy, full analytics charts, confirmation dialogs and automated end-to-end/security tests remain to be completed.
-
-Browser reminders require notification permission and the app to be open; they are not background push notifications and are not guaranteed when the browser/app is closed. PWA installability depends on HTTPS hosting. No Android APK has been built.
-
-Cross-device cloud sync and real account creation will work only after the publisher configures the single shared Firebase project and deploys the app. No live URL is available until a hosting deployment is completed.
+- The PDF importer extracts text and suggests lines as topics; it does not reliably infer a full syllabus hierarchy or semantic topic structure.
+- Auto-planning uses round-robin subject balancing and topic duration. It is not an advanced optimizer and does not yet account for breaks, priorities, exam proximity or manually reserved time slots.
+- Browser reminders run only while the app is open and permission is granted; they are not guaranteed background push notifications.
+- Local mode is single-device only. Cross-device account sync requires the publisher's shared Firebase configuration.
+- End-to-end browser testing and multi-account Firestore security testing are still required before a public cloud-account launch.
