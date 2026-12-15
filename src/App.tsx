@@ -2,10 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { createUserWithEmailAndPassword, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, User } from "firebase/auth";
 import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, updateDoc } from "firebase/firestore";
 import { auth, configured, db } from "./firebase";
-import * as pdfjsLib from "pdfjs-dist";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { createWorker } from "tesseract.js";
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 import { BookOpen, CalendarDays, CheckCircle2, Clock3, GraduationCap, LayoutDashboard, LogOut, Menu, Plus, Repeat2, Settings, Target, Trash2, X } from "lucide-react";
 type Item={id:string;type:string;title:string;subject?:string;date?:string;duration?:number;done?:boolean;notes?:string;createdAt?:number;startTime?:string;sourceTopicId?:string};
 type Exam={id:string;title:string;subject:string;date:string};
@@ -35,14 +31,17 @@ export default function App(){
   if(file.type!=="application/pdf"){notify("Please choose a PDF file.");return}
   setPdfBusy(true);setPdfPreview("");
   try{
+   const pdfjsLib=await import("pdfjs-dist");
+   const pdfWorkerUrl=(await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
+   pdfjsLib.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
    const bytes=await file.arrayBuffer();
    const pdf=await pdfjsLib.getDocument({data:bytes}).promise;
-   const pages:string[]=[];let worker:Awaited<ReturnType<typeof createWorker>>|null=null;
+   const pages:string[]=[];let worker:any=null;
    for(let n=1;n<=pdf.numPages;n++){
     const page=await pdf.getPage(n);const textContent=await page.getTextContent();
     let text=textContent.items.map((v:any)=>"str" in v?v.str:"").join(" ").trim();
     if(text.length<25){
-     if(!worker)worker=await createWorker("eng");
+     if(!worker){const {createWorker}=await import("tesseract.js");worker=await createWorker("eng");}
      const viewport=page.getViewport({scale:1.6});const canvas=document.createElement("canvas");
      canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
      const context=canvas.getContext("2d");if(context){await page.render({canvasContext:context,viewport}).promise;const result=await worker.recognize(canvas);text=result.data.text}
@@ -86,7 +85,7 @@ export default function App(){
  async function remove(id:string){if(!user)return;if(user.uid==="local-device")setItems(prev=>prev.filter(i=>i.id!==id));else if(db)await deleteDoc(doc(db,"users",user.uid,"items",id));notify("Deleted")}
  async function carryForward(id:string,from:string){await change(id,{date:addDays(from,1)});notify("Moved to the next day")}
  async function addExam(){if(!user||!examTitle.trim()||!examDate)return;const exam={title:examTitle,subject,date:examDate};if(user.uid==="local-device")setExams(prev=>[{id:crypto.randomUUID(),...exam},...prev]);else{if(!db)return;await addDoc(collection(db,"users",user.uid,"exams"),exam)}setExamTitle("");setExamDate("");notify("Exam added")}
- async function editExam(e:Exam){if(!user)return;const nextTitle=window.prompt("Examination name",e.title);if(nextTitle===null)return;const nextSubject=window.prompt("Subject",e.subject||"");if(nextSubject===null)return;const nextDate=window.prompt("Exam date (YYYY-MM-DD)",e.date);if(nextDate===null)return;if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(nextDate)){notify("Enter the date as YYYY-MM-DD");return}await updateDoc(doc(db,"users",user.uid,"exams",e.id),{title:nextTitle.trim(),subject:nextSubject.trim(),date:nextDate});notify("Exam updated")}
+ async function editExam(e:Exam){if(!user)return;const nextTitle=window.prompt("Examination name",e.title);if(nextTitle===null)return;const nextSubject=window.prompt("Subject",e.subject||"");if(nextSubject===null)return;const nextDate=window.prompt("Exam date (YYYY-MM-DD)",e.date);if(nextDate===null)return;if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(nextDate)){notify("Enter the date as YYYY-MM-DD");return}const patch={title:nextTitle.trim(),subject:nextSubject.trim(),date:nextDate};if(user.uid==="local-device")setExams(prev=>prev.map(x=>x.id===e.id?{...x,...patch}:x));else if(db)await updateDoc(doc(db,"users",user.uid,"exams",e.id),patch);notify("Exam updated")}
  async function deleteExam(id:string){if(!user||!window.confirm("Delete this examination?"))return;if(user.uid==="local-device")setExams(prev=>prev.filter(x=>x.id!==id));else if(db)await deleteDoc(doc(db,"users",user.uid,"exams",id));notify("Examination deleted")}
  const pending=items.filter(i=>!i.done),completed=items.filter(i=>i.done),todayItems=items.filter(i=>i.date===today()),upcoming=[...exams].sort((a,b)=>a.date.localeCompare(b.date));
  const subjects=[...new Set(items.map(i=>i.subject).filter(Boolean))];
