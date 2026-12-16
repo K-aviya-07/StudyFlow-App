@@ -35,6 +35,7 @@ export type StudyPlan = {
 
 export type TimetableActivity = {
   id: string;
+  date?: string;
   title: string;
   subject?: string;
   duration?: number;
@@ -73,6 +74,31 @@ export function getUnplannedTopics<T extends PlannableTopic & { done?: boolean }
       .filter((id): id is string => Boolean(id)),
   );
   return topics.filter((topic) => !planned.has(topic.id) && !topic.done);
+}
+
+export function getUnscheduledLearningLogs<T extends ExistingSession & { id: string }>(
+  records: T[],
+  date: string,
+): T[] {
+  return records.filter((record) =>
+    record.type === "learning" && record.date === date && !record.startTime && !record.done,
+  );
+}
+
+export function getTopicRangeIds(
+  topicIds: string[],
+  fromId: string,
+  toId: string,
+  exceptionIds: string[],
+): string[] | null {
+  if (Boolean(fromId) !== Boolean(toId)) return null;
+  const fromIndex = topicIds.indexOf(fromId);
+  const toIndex = topicIds.indexOf(toId);
+  if (fromId && (fromIndex < 0 || toIndex < 0)) return null;
+  const first = Math.min(fromIndex, toIndex);
+  const last = Math.max(fromIndex, toIndex);
+  const range = fromId ? topicIds.slice(first, last + 1) : [];
+  return [...new Set([...range, ...exceptionIds.filter((id) => topicIds.includes(id))])];
 }
 
 const toMinutes = (time: string) => {
@@ -167,8 +193,9 @@ export function createSequentialStudyPlan({
   availableMinutes: number;
   now?: number;
 }): SequentialStudyPlan {
+  const dateActivities = activities.filter((activity) => !activity.date || activity.date === date);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) || !Number.isFinite(availableMinutes) || availableMinutes <= 0) {
-    return { sessions: [], unplanned: activities };
+    return { sessions: [], unplanned: dateActivities };
   }
 
   const windowStart = toMinutes(startTime);
@@ -187,7 +214,7 @@ export function createSequentialStudyPlan({
   const unplanned: TimetableActivity[] = [];
   let cursor = windowStart;
 
-  for (const activity of activities) {
+  for (const activity of dateActivities) {
     const duration = Math.max(5, Number(activity.duration) || 45);
     if (activity.preferredStartTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(activity.preferredStartTime)) {
       cursor = Math.max(cursor, toMinutes(activity.preferredStartTime));

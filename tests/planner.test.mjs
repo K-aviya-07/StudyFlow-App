@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSequentialStudyPlan, createStudyPlan, getUnplannedTopics } from "../.test-build/planner.js";
+import {
+  createSequentialStudyPlan,
+  createStudyPlan,
+  getTopicRangeIds,
+  getUnplannedTopics,
+  getUnscheduledLearningLogs,
+} from "../.test-build/planner.js";
 
 const date = "2026-12-16";
 
@@ -122,4 +128,43 @@ test("leaves activities unplanned when they do not fit the available window", ()
 
   assert.equal(plan.sessions.length, 1);
   assert.deepEqual(plan.unplanned.map(({ id }) => id), ["task-1"]);
+});
+
+test("only returns saved, unscheduled learning logs for the selected date", () => {
+  const records = [
+    { id: "log", type: "learning", date, title: "Saved log" },
+    { id: "topic", type: "topic", date, title: "Syllabus topic" },
+    { id: "study", type: "study", date, title: "Study task" },
+    { id: "scheduled", type: "learning", date, startTime: "18:00" },
+    { id: "done", type: "learning", date, done: true },
+    { id: "other-date", type: "learning", date: "2026-12-17" },
+  ];
+
+  assert.deepEqual(getUnscheduledLearningLogs(records, date).map(({ id }) => id), ["log"]);
+});
+
+test("selects an inclusive syllabus topic range and adds exceptions outside it", () => {
+  assert.deepEqual(
+    getTopicRangeIds(["a", "b", "c", "d"], "b", "c", ["a", "d", "unknown"]),
+    ["b", "c", "a", "d"],
+  );
+  assert.deepEqual(getTopicRangeIds(["a", "b", "c"], "c", "a", []), ["a", "b", "c"]);
+  assert.equal(getTopicRangeIds(["a", "b"], "a", "", []), null);
+});
+
+test("schedules custom tasks only on their selected date", () => {
+  const plan = createSequentialStudyPlan({
+    activities: [
+      { id: "today", date, type: "study", title: "Today's task", duration: 20 },
+      { id: "tomorrow", date: "2026-12-17", type: "study", title: "Tomorrow's task", duration: 20 },
+    ],
+    existingSessions: [],
+    date,
+    startTime: "18:00",
+    availableMinutes: 60,
+    now: 1,
+  });
+
+  assert.deepEqual(plan.sessions.map(({ activityId }) => activityId), ["today"]);
+  assert.deepEqual(plan.unplanned, []);
 });

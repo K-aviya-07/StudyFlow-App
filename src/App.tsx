@@ -34,7 +34,7 @@ import {
   X,
 } from "lucide-react";
 import { auth, configured, db } from "./firebase";
-import { createSequentialStudyPlan } from "./planner";
+import { createSequentialStudyPlan, getTopicRangeIds, getUnscheduledLearningLogs } from "./planner";
 
 type ItemType = "subject" | "topic" | "study" | "learning" | "revision";
 type StudyItem = {
@@ -65,6 +65,7 @@ type Exam = {
 };
 type AdditionalTask = {
   id: string;
+  date: string;
   title: string;
   duration: number;
   preferredStartTime: string;
@@ -141,7 +142,10 @@ export default function App() {
   const [examTitle, setExamTitle] = useState("");
   const [examSubject, setExamSubject] = useState("");
   const [examDate, setExamDate] = useState("");
-  const [examTopicIds, setExamTopicIds] = useState<string[]>([]);
+  const [examTopicSearch, setExamTopicSearch] = useState("");
+  const [examTopicFromId, setExamTopicFromId] = useState("");
+  const [examTopicToId, setExamTopicToId] = useState("");
+  const [examExceptionIds, setExamExceptionIds] = useState<string[]>([]);
   const [pendingDate, setPendingDate] = useState(today());
   const [pdfPreview, setPdfPreview] = useState("");
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -189,7 +193,10 @@ export default function App() {
     setExamTitle("");
     setExamSubject("");
     setExamDate("");
-    setExamTopicIds([]);
+    setExamTopicSearch("");
+    setExamTopicFromId("");
+    setExamTopicToId("");
+    setExamExceptionIds([]);
     setPdfPreview("");
     if (!user) {
       setItems([]);
@@ -620,7 +627,7 @@ export default function App() {
     }
     setAdditionalTasks((current) => [
       ...current,
-      { id: crypto.randomUUID(), title, duration: additionalTaskDuration, preferredStartTime: additionalTaskStartTime },
+      { id: crypto.randomUUID(), date, title, duration: additionalTaskDuration, preferredStartTime: additionalTaskStartTime },
     ]);
     setAdditionalTaskTitle("");
   }
@@ -632,8 +639,7 @@ export default function App() {
       notify("Enter valid available hours and minutes, with a total of at least one minute.");
       return;
     }
-    const learningActivities = items
-      .filter((item) => item.type === "learning" && item.date === date && !item.startTime && !item.done)
+    const learningActivities = getUnscheduledLearningLogs(items, date)
       .map((item) => ({
         id: item.id,
         type: "learning" as const,
@@ -644,8 +650,9 @@ export default function App() {
       }));
     const activities = [
       ...learningActivities,
-      ...additionalTasks.map((task) => ({
+      ...additionalTasks.filter((task) => task.date === date).map((task) => ({
         id: task.id,
+        date: task.date,
         type: "study" as const,
         title: task.title,
         duration: task.duration,
@@ -697,11 +704,24 @@ export default function App() {
   async function saveExam(event: React.FormEvent) {
     event.preventDefault();
     if (!examTitle.trim() || !examSubject || !examDate) return;
+    const subjectTopics = items
+      .filter((item) => item.type === "topic" && item.subject === examSubject)
+      .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+    const topicIds = getTopicRangeIds(
+      subjectTopics.map((topic) => topic.id),
+      examTopicFromId,
+      examTopicToId,
+      examExceptionIds,
+    );
+    if (topicIds === null) {
+      notify("Choose both the start and end topics for the syllabus range.");
+      return;
+    }
     const exam = {
       title: examTitle.trim(),
       subject: examSubject,
       date: examDate,
-      topicIds: examTopicIds,
+      topicIds,
       preparedTopicIds: [],
     };
     try {
@@ -714,7 +734,10 @@ export default function App() {
       }
       setExamTitle("");
       setExamDate("");
-      setExamTopicIds([]);
+      setExamTopicSearch("");
+      setExamTopicFromId("");
+      setExamTopicToId("");
+      setExamExceptionIds([]);
       notify("Examination saved.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save examination.");
@@ -970,6 +993,21 @@ export default function App() {
   const totalTopicMinutes = items
     .filter((item) => ["study", "learning", "revision"].includes(item.type) && item.done)
     .reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
+  const examSyllabusTopics = topics
+    .filter((topic) => topic.subject === examSubject)
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  const visibleExamTopics = examSyllabusTopics.filter((topic) =>
+    `${topic.unit || ""} ${topic.title}`.toLocaleLowerCase().includes(examTopicSearch.trim().toLocaleLowerCase()),
+  );
+  const examRangeOptions = [
+    ...examSyllabusTopics.filter((topic) => [examTopicFromId, examTopicToId].includes(topic.id)),
+    ...visibleExamTopics,
+  ].filter((topic, index, topicsForRange) => topicsForRange.findIndex((entry) => entry.id === topic.id) === index);
+  const examFromIndex = examSyllabusTopics.findIndex((topic) => topic.id === examTopicFromId);
+  const examToIndex = examSyllabusTopics.findIndex((topic) => topic.id === examTopicToId);
+  const examRangeTopicIds = examFromIndex >= 0 && examToIndex >= 0
+    ? new Set(examSyllabusTopics.slice(Math.min(examFromIndex, examToIndex), Math.max(examFromIndex, examToIndex) + 1).map((topic) => topic.id))
+    : new Set<string>();
 
   return (
     <div className="app-shell">
@@ -1050,7 +1088,7 @@ export default function App() {
           </>}
 
           {page === "Timetable" && <>
-            <Panel title="Build your timetable"><div className="form-grid"><Field label="Timetable date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Timetable starts at"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><Field label="Available hours"><input type="number" min="0" max="24" step="1" value={availableHours} onChange={(event) => setAvailableHours(Number(event.target.value))} /></Field><Field label="Additional minutes"><input type="number" min="0" max="59" step="1" value={availableMinutePart} onChange={(event) => setAvailableMinutePart(Number(event.target.value))} /></Field></div><p className="small-text">Unscheduled learning logs for this date are scheduled first. Add any non-syllabus tasks below; the planner places activities in order, allows five-minute breaks, and avoids existing sessions.</p><div className="form-grid additional-task-form"><Field label="Additional task (not from your syllabus)"><input value={additionalTaskTitle} onChange={(event) => setAdditionalTaskTitle(event.target.value)} placeholder="e.g. Exercise, dinner, or project work" /></Field><Field label="Task duration (minutes)"><input type="number" min="5" value={additionalTaskDuration} onChange={(event) => setAdditionalTaskDuration(Number(event.target.value))} /></Field><Field label="Preferred task start"><input type="time" value={additionalTaskStartTime} onChange={(event) => setAdditionalTaskStartTime(event.target.value)} /></Field><button className="primary align-end" onClick={addAdditionalTask}><Plus size={17} />Add task</button></div>{(() => {const unscheduledLogs = items.filter((item) => item.type === "learning" && item.date === date && !item.startTime && !item.done); return <div className="timetable-queue"><h4>To schedule</h4>{unscheduledLogs.map((item) => <div className="queue-row" key={item.id}><span><b>{item.title}</b><small>{item.subject} · {item.duration || 45} min</small></span><span className="queue-type">Learning log</span></div>)}{additionalTasks.map((task) => <div className="queue-row" key={task.id}><span><b>{task.title}</b><small>{task.duration} min · preferred start {task.preferredStartTime}</small></span><button className="text-button" onClick={() => setAdditionalTasks((current) => current.filter((entry) => entry.id !== task.id))}>Remove</button></div>)}{!unscheduledLogs.length && !additionalTasks.length && <p className="small-text">No activities yet. Add a learning log or an additional task to get started.</p>}</div>;})()}<button className="primary generate-button" disabled={generating} onClick={() => void generatePlan()}>{generating ? "Generating timetable…" : "Generate timetable"}</button></Panel>
+            <Panel title="Build your timetable"><div className="form-grid"><Field label="Timetable date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Timetable starts at"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><Field label="Available hours"><input type="number" min="0" max="24" step="1" value={availableHours} onChange={(event) => setAvailableHours(Number(event.target.value))} /></Field><Field label="Additional minutes"><input type="number" min="0" max="59" step="1" value={availableMinutePart} onChange={(event) => setAvailableMinutePart(Number(event.target.value))} /></Field></div><p className="small-text">Unscheduled learning logs for this date are scheduled first. Add any non-syllabus tasks below; the planner places activities in order, allows five-minute breaks, and avoids existing sessions.</p><div className="form-grid additional-task-form"><Field label="Additional task (not from your syllabus)"><input value={additionalTaskTitle} onChange={(event) => setAdditionalTaskTitle(event.target.value)} placeholder="e.g. Exercise, dinner, or project work" /></Field><Field label="Task duration (minutes)"><input type="number" min="5" value={additionalTaskDuration} onChange={(event) => setAdditionalTaskDuration(Number(event.target.value))} /></Field><Field label="Preferred task start"><input type="time" value={additionalTaskStartTime} onChange={(event) => setAdditionalTaskStartTime(event.target.value)} /></Field><button className="primary align-end" onClick={addAdditionalTask}><Plus size={17} />Add task</button></div>{(() => {const unscheduledLogs = items.filter((item) => item.type === "learning" && item.date === date && !item.startTime && !item.done); const dayTasks = additionalTasks.filter((task) => task.date === date); const otherDayTasks = additionalTasks.length - dayTasks.length; return <div className="timetable-queue"><h4>To schedule</h4>{unscheduledLogs.map((item) => <div className="queue-row" key={item.id}><span><b>{item.title}</b><small>{item.subject} · {item.duration || 45} min</small></span><span className="queue-type">Learning log</span></div>)}{dayTasks.map((task) => <div className="queue-row" key={task.id}><span><b>{task.title}</b><small>{task.date} · {task.duration} min · preferred start {task.preferredStartTime}</small></span><button className="text-button" onClick={() => setAdditionalTasks((current) => current.filter((entry) => entry.id !== task.id))}>Remove</button></div>)}{otherDayTasks > 0 && <p className="small-text">{otherDayTasks} additional task(s) saved for other dates will not be included.</p>}{!unscheduledLogs.length && !dayTasks.length && <p className="small-text">No activities yet. Add a learning log or an additional task to get started.</p>}</div>;})()}<button className="primary generate-button" disabled={generating} onClick={() => void generatePlan()}>{generating ? "Generating timetable…" : "Generate timetable"}</button></Panel>
             <Panel title={`Schedule · ${date}`}>{scheduled.map((item) => <ScheduleRow key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} onReschedule={(nextDate, time) => void reschedule(item, nextDate, time)} />)}{!scheduled.length && <Empty text="No learning, study, or revision activities are scheduled for this date." />}</Panel>
           </>}
 
@@ -1065,7 +1103,7 @@ export default function App() {
           </>}
 
           {page === "Exams" && <>
-            <Panel title="Add an examination"><form className="form-grid" onSubmit={saveExam}><Field label="Exam name"><input value={examTitle} onChange={(event) => setExamTitle(event.target.value)} required /></Field><Field label="Subject"><select value={examSubject} onChange={(event) => { setExamSubject(event.target.value); setExamTopicIds([]); }} required><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Exam date"><input type="date" value={examDate} onChange={(event) => setExamDate(event.target.value)} required /></Field><Field label="Topics included" wide><div className="checklist">{topics.filter((topic) => topic.subject === examSubject).map((topic) => <label key={topic.id}><input type="checkbox" checked={examTopicIds.includes(topic.id)} onChange={(event) => setExamTopicIds((current) => event.target.checked ? [...current, topic.id] : current.filter((id) => id !== topic.id))} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}{examSubject && !topics.some((topic) => topic.subject === examSubject) && <span className="small-text">No topics for this subject yet.</span>}</div></Field><button className="primary align-end">Add examination</button></form></Panel>
+            <Panel title="Add an examination"><form className="form-grid" onSubmit={saveExam}><Field label="Exam name"><input value={examTitle} onChange={(event) => setExamTitle(event.target.value)} required /></Field><Field label="Subject"><select value={examSubject} onChange={(event) => { setExamSubject(event.target.value); setExamTopicSearch(""); setExamTopicFromId(""); setExamTopicToId(""); setExamExceptionIds([]); }} required><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Exam date"><input type="date" value={examDate} onChange={(event) => setExamDate(event.target.value)} required /></Field><Field label="Search syllabus topics" wide><input type="search" value={examTopicSearch} onChange={(event) => setExamTopicSearch(event.target.value)} placeholder="Search by topic or unit" disabled={!examSubject} /></Field><Field label="From topic"><select value={examTopicFromId} onChange={(event) => setExamTopicFromId(event.target.value)} disabled={!examSubject}><option value="">Choose start topic</option>{examRangeOptions.map((topic) => <option key={topic.id} value={topic.id}>{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</option>)}</select></Field><Field label="To topic"><select value={examTopicToId} onChange={(event) => setExamTopicToId(event.target.value)} disabled={!examSubject}><option value="">Choose end topic</option>{examRangeOptions.map((topic) => <option key={topic.id} value={topic.id}>{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</option>)}</select></Field><Field label="Additional topics outside the range" wide><div className="checklist">{visibleExamTopics.filter((topic) => !examRangeTopicIds.has(topic.id)).map((topic) => <label key={topic.id}><input type="checkbox" checked={examExceptionIds.includes(topic.id)} onChange={(event) => setExamExceptionIds((current) => event.target.checked ? [...current, topic.id] : current.filter((id) => id !== topic.id))} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}{examSubject && !examSyllabusTopics.length && <span className="small-text">No syllabus topics have been added for this subject.</span>}{examSubject && examSyllabusTopics.length > 0 && !visibleExamTopics.length && <span className="small-text">No matching topics found.</span>}</div></Field><button className="primary align-end">Add examination</button></form></Panel>
             <Panel title="Examination calendar">{allExams.map((exam) => <div className="exam-card" key={exam.id}><div className="exam-row"><div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div><div className="exam-details"><b>{exam.title}</b><small>{exam.subject} · {exam.date} · {exam.date >= today() ? `${Math.ceil((new Date(`${exam.date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86_400_000)} days left` : "Past examination"}</small></div><button className="text-button" onClick={() => void editExam(exam)}>Edit</button><button className="icon-button" aria-label={`Delete ${exam.title}`} onClick={() => void deleteExam(exam)}><Trash2 size={16} /></button></div><ExamProgress exam={exam} topics={topicMap} availableTopics={topics.filter((topic) => topic.subject === exam.subject)} onInclude={(topicId, included) => void setExamTopic(exam, topicId, included)} onToggle={(topicId, prepared) => void setExamPrepared(exam, topicId, prepared)} /></div>)}{!allExams.length && <Empty text="Your examinations will appear here." />}</Panel>
           </>}
 
