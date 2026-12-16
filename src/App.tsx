@@ -35,14 +35,17 @@ import {
 } from "lucide-react";
 import { auth, configured, db } from "./firebase";
 import { createSequentialStudyPlan, getTopicRangeIds, getUnscheduledLearningLogs } from "./planner";
+import { parseSyllabusText } from "./syllabus";
 
-type ItemType = "subject" | "topic" | "study" | "learning" | "revision";
+type ItemType = "subject" | "topic" | "study" | "learning" | "revision" | "settings";
 type StudyItem = {
   id: string;
   type: ItemType;
   title: string;
   subject?: string;
   semester?: string;
+  semesterCount?: number;
+  currentSemester?: number;
   unit?: string;
   topicId?: string;
   sourceTopicId?: string;
@@ -121,7 +124,8 @@ export default function App() {
   const [toast, setToast] = useState("");
 
   const [subjectName, setSubjectName] = useState("");
-  const [semester, setSemester] = useState("");
+  const [semesterCount, setSemesterCount] = useState(1);
+  const [currentSemester, setCurrentSemester] = useState(1);
   const [topicTitle, setTopicTitle] = useState("");
   const [topicSubject, setTopicSubject] = useState("");
   const [topicUnit, setTopicUnit] = useState("");
@@ -188,7 +192,8 @@ export default function App() {
     setTopicSubject("");
     setTopicUnit("");
     setSubjectName("");
-    setSemester("");
+    setSemesterCount(1);
+    setCurrentSemester(1);
     setNotes("");
     setExamTitle("");
     setExamSubject("");
@@ -272,6 +277,18 @@ export default function App() {
     };
   }, [user?.uid]);
 
+  const savedSemesterCount = items.find((item) => item.type === "settings" && item.title === "semester-settings")?.semesterCount;
+  const savedCurrentSemester = items.find((item) => item.type === "settings" && item.title === "semester-settings")?.currentSemester;
+  useEffect(() => {
+    if (!loadedOwner || loadedOwner !== user?.uid) return;
+    const savedCount = Number(savedSemesterCount);
+    if (Number.isInteger(savedCount) && savedCount > 0) {
+      setSemesterCount(savedCount);
+      const savedCurrent = Number(savedCurrentSemester);
+      setCurrentSemester(Number.isInteger(savedCurrent) && savedCurrent > 0 ? Math.min(savedCurrent, savedCount) : 1);
+    }
+  }, [loadedOwner, savedCurrentSemester, savedSemesterCount, user?.uid]);
+
   useEffect(() => {
     if (user?.uid !== "local-device") return;
     try {
@@ -318,6 +335,9 @@ export default function App() {
       });
     return [...named.values()].sort((a, b) => a.title.localeCompare(b.title));
   }, [items]);
+  const semesterSetupSaved = Number.isInteger(savedSemesterCount) && savedSemesterCount === semesterCount;
+  const semesterLabel = `Semester ${currentSemester}`;
+  const semesterSubjects = subjects.filter((subject) => subject.semester === semesterLabel);
   const topics = items.filter((item) => item.type === "topic");
   const studyTasks = items.filter((item) => ["study", "revision"].includes(item.type));
   const completedTasks = studyTasks.filter((item) => item.done);
@@ -406,6 +426,11 @@ export default function App() {
     }
   }
 
+  async function toggleTopicGroup(topicsInGroup: StudyItem[]) {
+    const markDone = topicsInGroup.some((topic) => !topic.done);
+    await Promise.all(topicsInGroup.map((topic) => updateItem(topic.id, { done: markDone })));
+  }
+
   async function deleteItem(item: StudyItem) {
     if (!user || !window.confirm(`Delete “${item.title}”? This cannot be undone.`)) return;
     try {
@@ -424,19 +449,50 @@ export default function App() {
   async function saveSubject(event: React.FormEvent) {
     event.preventDefault();
     const name = subjectName.trim();
+    if (!semesterSetupSaved) {
+      notify("Save the semester setup before adding subjects.");
+      return;
+    }
     if (!name) return;
     if (items.some((entry) => entry.type === "subject" && entry.title.toLocaleLowerCase() === name.toLocaleLowerCase())) {
       notify("That subject already exists.");
       return;
     }
     try {
-      await addItem({ type: "subject", title: name, semester: semester.trim(), createdAt: Date.now() });
+      await addItem({ type: "subject", title: name, semester: semesterLabel, createdAt: Date.now() });
       setSubjectName("");
-      setSemester("");
       notify("Subject added.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not add subject.");
     }
+  }
+
+  async function saveSemesterSetup() {
+    if (!Number.isInteger(semesterCount) || semesterCount < 1 || semesterCount > 20) {
+      notify("Enter a total number of semesters from 1 to 20.");
+      return;
+    }
+    const settings = items.find((item) => item.type === "settings" && item.title === "semester-settings");
+    const nextCurrentSemester = Math.min(currentSemester, semesterCount);
+    try {
+      const saved = settings
+        ? await updateItem(settings.id, { semesterCount, currentSemester: nextCurrentSemester })
+        : await addItem({ type: "settings", title: "semester-settings", semesterCount, currentSemester: nextCurrentSemester, createdAt: Date.now() });
+      if (saved === false) return;
+      setCurrentSemester(nextCurrentSemester);
+      notify("Semester setup saved.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save semester setup.");
+    }
+  }
+
+  async function selectCurrentSemester(nextSemester: number) {
+    const settings = items.find((item) => item.type === "settings" && item.title === "semester-settings");
+    if (!settings || nextSemester < 1 || nextSemester > semesterCount) return;
+    if (!await updateItem(settings.id, { currentSemester: nextSemester })) return;
+    setCurrentSemester(nextSemester);
+    setTopicSubject("");
+    setPdfPreview("");
   }
 
   async function renameSubject(subject: StudyItem) {
@@ -488,7 +544,10 @@ export default function App() {
   async function saveTopic(event: React.FormEvent) {
     event.preventDefault();
     const title = topicTitle.trim();
-    if (!title || !topicSubject) return;
+    if (!title || !semesterSubjects.some((subject) => subject.title === topicSubject)) {
+      notify("Choose a subject in the current semester.");
+      return;
+    }
     const numericDuration = Number(duration);
     if (!Number.isFinite(numericDuration) || numericDuration < 5) {
       notify("Topic duration must be at least five minutes.");
@@ -839,54 +898,72 @@ export default function App() {
     }
   }
 
-  async function extractPdf(file?: File) {
+  async function extractSyllabus(file?: File) {
     if (!file) return;
-    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-      notify("Choose a PDF file.");
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf && !file.type.startsWith("image/")) {
+      notify("Choose a PDF or image file.");
       return;
     }
     setPdfBusy(true);
     setPdfPreview("");
     let worker: { recognize: (image: HTMLCanvasElement) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> } | undefined;
     try {
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
-      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
       const pages: string[] = [];
-      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-        const page = await pdf.getPage(pageNumber);
-        const content = await page.getTextContent();
-        const rows = new Map<number, string[]>();
-        for (const entry of content.items) {
-          if (!("str" in entry) || !entry.str.trim()) continue;
-          const y = Math.round(entry.transform[5]);
-          rows.set(y, [...(rows.get(y) || []), entry.str.trim()]);
-        }
-        let text = [...rows.entries()]
-          .sort(([left], [right]) => right - left)
-          .map(([, row]) => row.join(" "))
-          .join("\n")
-          .trim();
-        if (text.length < 25) {
-          if (!worker) {
-            const { createWorker } = await import("tesseract.js");
-            worker = await createWorker("eng");
+      if (isPdf) {
+        const pdfjs = await import("pdfjs-dist");
+        pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
+        const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+          const page = await pdf.getPage(pageNumber);
+          const content = await page.getTextContent();
+          const rows = new Map<number, string[]>();
+          for (const entry of content.items) {
+            if (!("str" in entry) || !entry.str.trim()) continue;
+            const y = Math.round(entry.transform[5]);
+            rows.set(y, [...(rows.get(y) || []), entry.str.trim()]);
           }
-          const viewport = page.getViewport({ scale: 1.6 });
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.ceil(viewport.width);
-          canvas.height = Math.ceil(viewport.height);
-          const context = canvas.getContext("2d");
-          if (!context) throw new Error("Could not prepare a page for OCR.");
-          await page.render({ canvasContext: context, viewport }).promise;
-          text = (await worker.recognize(canvas)).data.text;
+          let text = [...rows.entries()]
+            .sort(([left], [right]) => right - left)
+            .map(([, row]) => row.join(" "))
+            .join("\n")
+            .trim();
+          if (text.length < 25) {
+            if (!worker) {
+              const { createWorker } = await import("tesseract.js");
+              worker = await createWorker("eng");
+            }
+            const viewport = page.getViewport({ scale: 1.6 });
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            const context = canvas.getContext("2d");
+            if (!context) throw new Error("Could not prepare a page for OCR.");
+            await page.render({ canvasContext: context, viewport }).promise;
+            text = (await worker.recognize(canvas)).data.text;
+          }
+          pages.push(text);
         }
-        pages.push(text);
+      } else {
+        const { createWorker } = await import("tesseract.js");
+        worker = await createWorker("eng");
+        const image = await createImageBitmap(file);
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        try {
+          if (!context) throw new Error("Could not prepare the image for OCR.");
+          context.drawImage(image, 0, 0);
+        } finally {
+          image.close();
+        }
+        pages.push((await worker.recognize(canvas)).data.text);
       }
       setPdfPreview(pages.join("\n").split("\n").map((line) => line.trim()).filter(Boolean).join("\n"));
-      notify("Extraction is ready. Correct it before importing.");
+      notify("Extraction is ready. Review and correct it before importing.");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not extract this PDF.");
+      notify(error instanceof Error ? error.message : "Could not extract this syllabus.");
     } finally {
       if (worker) {
         try {
@@ -900,28 +977,19 @@ export default function App() {
   }
 
   async function importPdf() {
-    if (!topicSubject || !pdfPreview.trim()) {
-      notify("Choose a subject and review the extracted text.");
+    if (!semesterSubjects.some((subject) => subject.title === topicSubject) || !pdfPreview.trim()) {
+      notify("Choose a subject in the current semester and review the extracted text.");
       return;
     }
-    const extractedTopics: { title: string; unit: string }[] = [];
-    let currentUnit = "";
-    for (const rawLine of pdfPreview.split("\n")) {
-      const line = rawLine.replace(/^[-•*\d.)\s]+/, "").trim();
-      if (line.length < 3 || line.length >= 180) continue;
-      if (/^(unit|chapter|module)\s+([\w.-]+)(?:\s*[:–-]\s*|\s+)?/i.test(line)) {
-        currentUnit = line;
-        continue;
-      }
-      extractedTopics.push({ title: line, unit: currentUnit });
-    }
-    const uniqueTopics = [...new Map(extractedTopics.map((topic) => [topic.title.toLocaleLowerCase(), topic])).values()].slice(0, 250);
-    if (!uniqueTopics.length) {
+    const extractedTopics = parseSyllabusText(pdfPreview)
+      .flatMap((unit) => unit.topics.map((title) => ({ title, unit: unit.title })))
+      .slice(0, 250);
+    if (!extractedTopics.length) {
       notify("No topic-like lines were found.");
       return;
     }
     try {
-      for (const [index, topic] of uniqueTopics.entries()) {
+      for (const [index, topic] of extractedTopics.entries()) {
         await addItem({
           type: "topic",
           title: topic.title,
@@ -933,7 +1001,7 @@ export default function App() {
         });
       }
       setPdfPreview("");
-      notify(`${uniqueTopics.length} reviewed topic(s) imported.`);
+      notify(`${extractedTopics.length} reviewed topic(s) imported.`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not import topics.");
     }
@@ -1008,6 +1076,7 @@ export default function App() {
   const examRangeTopicIds = examFromIndex >= 0 && examToIndex >= 0
     ? new Set(examSyllabusTopics.slice(Math.min(examFromIndex, examToIndex), Math.max(examFromIndex, examToIndex) + 1).map((topic) => topic.id))
     : new Set<string>();
+  const syllabusReview = parseSyllabusText(pdfPreview);
 
   return (
     <div className="app-shell">
@@ -1063,22 +1132,32 @@ export default function App() {
           </>}
 
           {page === "Subjects" && <>
-            <Panel title="Add a subject"><form className="form-grid" onSubmit={saveSubject}><Field label="Subject name"><input value={subjectName} onChange={(event) => setSubjectName(event.target.value)} placeholder="e.g. Biology" required /></Field><Field label="Semester"><input value={semester} onChange={(event) => setSemester(event.target.value)} placeholder="e.g. Semester 1" /></Field><button className="primary align-end"><Plus size={17} />Add subject</button></form></Panel>
-            <Panel title="Add a syllabus topic"><form className="form-grid" onSubmit={saveTopic}><Field label="Topic name"><input value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} placeholder="e.g. Cell structure" required /></Field><Field label="Subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)} required><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}{entry.semester ? ` · ${entry.semester}` : ""}</option>)}</select></Field><Field label="Unit"><input value={topicUnit} onChange={(event) => setTopicUnit(event.target.value)} placeholder="e.g. Unit 1" /></Field><Field label="Estimated study time (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><button className="primary align-end"><Plus size={17} />Add topic</button></form></Panel>
-            <Panel title="Import syllabus PDF"><p className="small-text">Text extraction and OCR are suggestions only. Review and edit the result before importing.</p><div className="form-grid"><Field label="PDF file"><input type="file" accept="application/pdf,.pdf" disabled={pdfBusy} onChange={(event) => void extractPdf(event.target.files?.[0])} /></Field><Field label="Import into subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)}><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Review extracted text" wide><textarea value={pdfPreview} onChange={(event) => setPdfPreview(event.target.value)} placeholder={pdfBusy ? "Extracting text and running OCR…" : "Extraction preview appears here."} /></Field><button className="primary align-end" disabled={pdfBusy || !pdfPreview.trim()} onClick={() => void importPdf()}>{pdfBusy ? "Processing…" : "Import reviewed topics"}</button></div></Panel>
-            <Panel title="Subjects and units">
-              {subjects.map((entry) => {
+            <Panel title="Semester setup">
+              <p className="small-text">Set the total number of semesters first, then choose which semester you are organizing.</p>
+              <div className="form-grid">
+                <Field label="Total number of semesters"><input type="number" min="1" max="20" step="1" value={semesterCount} onChange={(event) => setSemesterCount(Number(event.target.value))} /></Field>
+                <button className="primary align-end" onClick={() => void saveSemesterSetup()}>Save semester setup</button>
+                <Field label="Current semester"><select value={currentSemester} disabled={!semesterSetupSaved} onChange={(event) => void selectCurrentSemester(Number(event.target.value))}><option value="">Choose semester</option>{Array.from({ length: Math.min(Math.max(semesterCount, 0), 20) }, (_, index) => index + 1).map((number) => <option key={number} value={number}>Semester {number}</option>)}</select></Field>
+                {!semesterSetupSaved && <p className="small-text">Save the semester count to continue adding subjects.</p>}
+              </div>
+            </Panel>
+            <Panel title={`Add a subject · ${semesterLabel}`}><form className="form-grid" onSubmit={saveSubject}><Field label="Subject name"><input value={subjectName} onChange={(event) => setSubjectName(event.target.value)} placeholder="e.g. Biology" disabled={!semesterSetupSaved} required /></Field><button className="primary align-end" disabled={!semesterSetupSaved}><Plus size={17} />Add subject</button></form></Panel>
+            <Panel title="Add a syllabus topic"><form className="form-grid" onSubmit={saveTopic}><Field label="Topic name"><input value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} placeholder="e.g. Cell structure" required /></Field><Field label="Subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)} required><option value="">Select a subject</option>{semesterSubjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Unit"><input value={topicUnit} onChange={(event) => setTopicUnit(event.target.value)} placeholder="e.g. Unit 1" /></Field><Field label="Estimated study time (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><button className="primary align-end"><Plus size={17} />Add topic</button></form></Panel>
+            <Panel title={`Import syllabus · ${semesterLabel}`}><p className="small-text">Upload a PDF or image. Extraction and OCR are suggestions; review and edit the text and unit/topic outline before importing.</p><div className="form-grid"><Field label="Syllabus PDF or image"><input type="file" accept="application/pdf,.pdf,image/*" disabled={pdfBusy || !semesterSetupSaved} onChange={(event) => void extractSyllabus(event.target.files?.[0])} /></Field><Field label="Import into subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)} disabled={!semesterSetupSaved}><option value="">Select a subject</option>{semesterSubjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Review extracted text" wide><textarea value={pdfPreview} onChange={(event) => setPdfPreview(event.target.value)} placeholder={pdfBusy ? "Extracting text and running OCR…" : "Extraction preview appears here."} /></Field>{syllabusReview.length > 0 && <div className="syllabus-outline wide" aria-live="polite"><b>Unit and topic preview</b>{syllabusReview.map((unit, index) => <section key={`${unit.title}-${index}`}><strong>{unit.title}</strong><ul>{unit.topics.map((topic) => <li key={`${unit.title}-${topic}`}>{topic}</li>)}</ul></section>)}</div>}<button className="primary align-end" disabled={pdfBusy || !pdfPreview.trim() || !semesterSubjects.some((entry) => entry.title === topicSubject)} onClick={() => void importPdf()}>{pdfBusy ? "Processing…" : "Import reviewed topics"}</button></div></Panel>
+            <Panel title={`Subjects and units · ${semesterLabel}`}>
+              {semesterSubjects.map((entry) => {
                 const subjectTopics = topics.filter((topic) => topic.subject === entry.title);
                 const units = [...new Set(subjectTopics.map((topic) => topic.unit?.trim()).filter(Boolean))] as string[];
+                const unassignedTopics = subjectTopics.filter((topic) => !topic.unit?.trim());
                 return <section className="subject-block" key={entry.id}>
-                  <div className="subject-heading"><div><b>{entry.title}</b><small>{entry.semester || "Semester not set"} · {subjectTopics.filter((topic) => topic.done).length}/{subjectTopics.length} topics complete</small></div><button className="text-button" onClick={() => void renameSubject(entry)}>Edit</button><button className="icon-button" aria-label={`Delete ${entry.title}`} onClick={() => void deleteSubject(entry)}><Trash2 size={16} /></button></div>
-                  {units.map((unit) => {const rows = subjectTopics.filter((topic) => topic.unit === unit); return <ProgressRow key={unit} label={unit} done={rows.filter((topic) => topic.done).length} total={rows.length} />;})}
-                  {subjectTopics.filter((topic) => !topic.unit).map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}
-                  {subjectTopics.filter((topic) => topic.unit).map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}
+                  <div className="subject-heading"><div><b>{entry.title}</b><small>{entry.semester} · {subjectTopics.filter((topic) => topic.done).length}/{subjectTopics.length} topics complete</small></div><button className="text-button" onClick={() => void renameSubject(entry)}>Edit</button><button className="icon-button" aria-label={`Delete ${entry.title}`} onClick={() => void deleteSubject(entry)}><Trash2 size={16} /></button></div>
+                  <ProgressRow label="Subject completion" done={subjectTopics.filter((topic) => topic.done).length} total={subjectTopics.length} />
+                  {units.map((unit) => {const rows = subjectTopics.filter((topic) => topic.unit?.trim() === unit); return <section className="unit-block" key={unit}><ProgressRow label={unit} done={rows.filter((topic) => topic.done).length} total={rows.length} onToggle={() => void toggleTopicGroup(rows)} /><div className="unit-topics">{rows.map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}</div></section>;})}
+                  {unassignedTopics.length > 0 && <section className="unit-block"><ProgressRow label="Other topics" done={unassignedTopics.filter((topic) => topic.done).length} total={unassignedTopics.length} onToggle={() => void toggleTopicGroup(unassignedTopics)} /><div className="unit-topics">{unassignedTopics.map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}</div></section>}
                   {!subjectTopics.length && <Empty text="No topics in this subject yet." />}
                 </section>;
               })}
-              {!subjects.length && <Empty text="Create a subject to organize its syllabus." />}
+              {!semesterSubjects.length && <Empty text={`No subjects in ${semesterLabel}. Add a subject to organize its syllabus.`} />}
             </Panel>
           </>}
 
@@ -1137,11 +1216,12 @@ function Task({ item, onToggle, onDelete }: { item: StudyItem; onToggle: () => v
   return <div className={item.done ? "task-row done" : "task-row"}><button className="check" aria-label={item.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.date, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small>{item.notes && <p>{item.notes}</p>}</div><button className="icon-button" aria-label={`Delete ${item.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
 }
 function TopicRow({ topic, onToggle, onEdit, onDelete }: { topic: StudyItem; onToggle: () => void; onEdit: () => void; onDelete: () => void }) {
-  return <div className={topic.done ? "task-row done" : "task-row"}><button className="check" aria-label={topic.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{topic.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{topic.title}</b><small>{topic.unit || "No unit"} · {topic.duration || 45} min</small></div><button className="text-button" onClick={onEdit}>Edit</button><button className="icon-button" aria-label={`Delete ${topic.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
+  return <div className={topic.done ? "task-row done" : "task-row"}><button className="check" aria-label={topic.done ? `Mark ${topic.title} incomplete` : `Mark ${topic.title} complete`} onClick={onToggle}>{topic.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{topic.title}</b><small>{topic.unit || "No unit"} · {topic.duration || 45} min</small></div><button className="text-button" onClick={onEdit}>Edit</button><button className="icon-button" aria-label={`Delete ${topic.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
 }
-function ProgressRow({ label, done, total }: { label: string; done: number; total: number }) {
+function ProgressRow({ label, done, total, onToggle }: { label: string; done: number; total: number; onToggle?: () => void }) {
   const percent = total ? Math.round(done / total * 100) : 0;
-  return <div className="progress-row"><div className="progress-head"><b>{label}</b><strong>{done}/{total} · {percent}%</strong></div><div className="progress"><span style={{ width: `${percent}%` }} /></div></div>;
+  const allDone = total > 0 && done === total;
+  return <div className="progress-row"><div className="progress-head"><b>{label}</b>{onToggle && <button className="text-button progress-action" aria-label={allDone ? `Mark ${label} incomplete` : `Mark ${label} complete`} onClick={onToggle}>{allDone ? "Mark incomplete" : "Mark complete"}</button>}<strong>{done}/{total} · {percent}%</strong></div><div className="progress"><span style={{ width: `${percent}%` }} /></div></div>;
 }
 function ScheduleRow({ item, onToggle, onDelete, onReschedule }: { item: StudyItem; onToggle: () => void; onDelete: () => void; onReschedule: (date: string, time?: string) => void }) {
   return <div className={item.done ? "schedule-row done" : "schedule-row"}><span className="time-pill">{item.startTime || "—"}</span><div><b>{item.title}</b><small>{[item.subject, item.date, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : "", item.previousDates?.length ? `Previously ${item.previousDates.join(" → ")}` : ""].filter(Boolean).join(" · ")}</small></div><label className="compact-field">Date<input aria-label={`Reschedule ${item.title}`} type="date" value={item.date || today()} onChange={(event) => onReschedule(event.target.value, item.startTime)} /></label><label className="compact-field">Time<input aria-label={`Change time for ${item.title}`} type="time" value={item.startTime || "18:00"} onChange={(event) => onReschedule(item.date || today(), event.target.value)} /></label><button className="check" aria-label={item.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><button className="icon-button" aria-label={`Delete ${item.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;

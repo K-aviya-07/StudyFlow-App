@@ -8,8 +8,8 @@ StudyFlow is a responsive React + TypeScript study planner that can be installed
 - Optional Firebase email/password authentication when the publisher configures Firebase.
 - Per-user Firestore data under `users/{uid}`, protected by the included Firestore rules.
 - Local offline mode using browser localStorage when Firebase is not configured. Local data stays in that browser profile on that device and is not account-protected or synced to other devices.
-- Subject management by semester, syllabus units/topics, estimated durations, topic completion, and subject/unit progress.
-- PDF syllabus text extraction with unit/chapter heading suggestions and OCR for scanned pages; import stays behind an editable review.
+- Subject management by configured semester count and selected current semester, syllabus units/topics, estimated durations, topic completion, and subject/unit progress.
+- PDF and image syllabus extraction with unit/chapter heading suggestions and OCR; import stays behind an editable text and unit/topic review.
 - Daily learning log with topic association, notes, date, and estimated duration; learning history stays separate from syllabus and revision completion.
 - Study and revision task creation, editing/rescheduling, completion tracking, original-date history, and daily pending/carry-forward views.
 - Auto-planning balances topics across subjects, respects estimated durations and five-minute breaks, avoids existing study/revision sessions, and reports topics that do not fit.

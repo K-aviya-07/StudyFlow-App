@@ -62,13 +62,64 @@ button:focus-visible {
   font-size: 11px;
 }
 
+.unit-block {
+  margin-left: 8px;
+}
+
+.unit-topics {
+  margin: 0 0 12px 12px;
+  padding-left: 12px;
+  border-left: 1px solid #30415b;
+}
+
+.syllabus-outline {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid #30415b;
+  border-radius: 10px;
+  background: #0c1525;
+}
+
+.syllabus-outline > b {
+  color: #9bc7ff;
+  font-size: 12px;
+}
+
+.syllabus-outline section {
+  padding-top: 9px;
+  border-top: 1px solid #263752;
+}
+
+.syllabus-outline strong {
+  color: #e3edfc;
+  font-size: 12px;
+}
+
+.syllabus-outline ul {
+  display: grid;
+  gap: 5px;
+  margin: 7px 0 0;
+  padding-left: 20px;
+  color: #bdcbe0;
+  font-size: 12px;
+}
+
 .progress-row {
   margin: 12px 0;
 }
 
 .progress-row .progress-head {
+  align-items: center;
   margin-bottom: 7px;
   font-size: 11px;
+}
+
+.progress-action {
+  margin-left: auto;
+  padding: 2px 5px;
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .progress-row .progress {
