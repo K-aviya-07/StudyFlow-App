@@ -34,7 +34,7 @@ import {
   X,
 } from "lucide-react";
 import { auth, configured, db } from "./firebase";
-import { createStudyPlan, getUnplannedTopics } from "./planner";
+import { createSequentialStudyPlan } from "./planner";
 
 type ItemType = "subject" | "topic" | "study" | "learning" | "revision";
 type StudyItem = {
@@ -62,6 +62,12 @@ type Exam = {
   date: string;
   topicIds: string[];
   preparedTopicIds?: string[];
+};
+type AdditionalTask = {
+  id: string;
+  title: string;
+  duration: number;
+  preferredStartTime: string;
 };
 type SessionUser = User | { uid: "local-device"; email: string };
 type NewItem = Omit<StudyItem, "id">;
@@ -120,9 +126,17 @@ export default function App() {
   const [topicUnit, setTopicUnit] = useState("");
   const [duration, setDuration] = useState(45);
   const [selectedTopic, setSelectedTopic] = useState("");
+  const [learningSubject, setLearningSubject] = useState("");
+  const [learningTopicId, setLearningTopicId] = useState("");
+  const [learningDuration, setLearningDuration] = useState(45);
   const [date, setDate] = useState(today());
   const [startTime, setStartTime] = useState("18:00");
-  const [availableMinutes, setAvailableMinutes] = useState(180);
+  const [availableHours, setAvailableHours] = useState(3);
+  const [availableMinutePart, setAvailableMinutePart] = useState(0);
+  const [additionalTasks, setAdditionalTasks] = useState<AdditionalTask[]>([]);
+  const [additionalTaskTitle, setAdditionalTaskTitle] = useState("");
+  const [additionalTaskDuration, setAdditionalTaskDuration] = useState(30);
+  const [additionalTaskStartTime, setAdditionalTaskStartTime] = useState("19:00");
   const [notes, setNotes] = useState("");
   const [examTitle, setExamTitle] = useState("");
   const [examSubject, setExamSubject] = useState("");
@@ -162,6 +176,10 @@ export default function App() {
 
   useEffect(() => {
     setSelectedTopic("");
+    setLearningSubject("");
+    setLearningTopicId("");
+    setAdditionalTasks([]);
+    setAdditionalTaskTitle("");
     setTopicTitle("");
     setTopicSubject("");
     setTopicUnit("");
@@ -309,7 +327,8 @@ export default function App() {
   const todaysTasks = items.filter((item) => item.date === today() && ["study", "revision", "learning"].includes(item.type));
   const scheduled = useMemo(
     () =>
-      studyTasks
+      items
+        .filter((item) => ["study", "revision", "learning"].includes(item.type))
         .filter((item) => item.date === date)
         .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || "")),
     [items, date],
@@ -508,7 +527,7 @@ export default function App() {
     }
   }
 
-  async function saveActivity(type: "study" | "learning" | "revision") {
+  async function saveActivity(type: "study" | "revision") {
     const topic = topicMap.get(selectedTopic);
     const title = topic?.title || topicTitle.trim();
     const subject = topic?.subject || topicSubject;
@@ -530,15 +549,44 @@ export default function App() {
         date,
         duration,
         notes: notes.trim(),
-        startTime: type === "study" || type === "revision" ? startTime : "",
+        startTime,
         done: false,
         createdAt: Date.now(),
       });
       setNotes("");
       setTopicTitle("");
-      notify(type === "revision" ? "Revision scheduled." : type === "learning" ? "Learning log saved." : "Study task scheduled.");
+      notify(type === "revision" ? "Revision scheduled." : "Study task scheduled.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save this activity.");
+    }
+  }
+
+  async function saveLearningLog() {
+    const topic = topicMap.get(learningTopicId);
+    if (!learningSubject || !topic || topic.subject !== learningSubject) {
+      notify("Choose a subject and one of its syllabus topics.");
+      return;
+    }
+    if (!date || !Number.isFinite(learningDuration) || learningDuration < 5) {
+      notify("Choose a date and a learning time of at least five minutes.");
+      return;
+    }
+    try {
+      await addItem({
+        type: "learning",
+        title: topic.title,
+        subject: learningSubject,
+        topicId: topic.id,
+        date,
+        duration: learningDuration,
+        notes: notes.trim(),
+        done: false,
+        createdAt: Date.now(),
+      });
+      setNotes("");
+      notify("Learning log saved. It is ready to add to your timetable.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save this learning log.");
     }
   }
 
@@ -560,40 +608,84 @@ export default function App() {
     }
   }
 
-  async function generatePlan() {
-    const remaining = getUnplannedTopics(topics, items);
-    const queues = new Map<string, StudyItem[]>();
-    remaining.forEach((topic) => {
-      const key = topic.subject || "Other";
-      if (!queues.has(key)) queues.set(key, []);
-      queues.get(key)!.push(topic);
-    });
-    const balanced: StudyItem[] = [];
-    const subjectQueues = [...queues.values()];
-    while (subjectQueues.some((queue) => queue.length)) {
-      subjectQueues.forEach((queue) => {
-        const topic = queue.shift();
-        if (topic) balanced.push(topic);
-      });
+  function addAdditionalTask() {
+    const title = additionalTaskTitle.trim();
+    if (!title) {
+      notify("Enter a name for the additional task.");
+      return;
     }
-    const { sessions, unplanned } = createStudyPlan({
-      topics: balanced,
+    if (!Number.isFinite(additionalTaskDuration) || additionalTaskDuration < 5) {
+      notify("Additional tasks must be at least five minutes.");
+      return;
+    }
+    setAdditionalTasks((current) => [
+      ...current,
+      { id: crypto.randomUUID(), title, duration: additionalTaskDuration, preferredStartTime: additionalTaskStartTime },
+    ]);
+    setAdditionalTaskTitle("");
+  }
+
+  async function generatePlan() {
+    const availableMinutes = availableHours * 60 + availableMinutePart;
+    if (!Number.isInteger(availableHours) || availableHours < 0 || availableHours > 24 ||
+      !Number.isInteger(availableMinutePart) || availableMinutePart < 0 || availableMinutePart > 59 || availableMinutes <= 0) {
+      notify("Enter valid available hours and minutes, with a total of at least one minute.");
+      return;
+    }
+    const learningActivities = items
+      .filter((item) => item.type === "learning" && item.date === date && !item.startTime && !item.done)
+      .map((item) => ({
+        id: item.id,
+        type: "learning" as const,
+        title: item.title,
+        subject: item.subject,
+        duration: item.duration,
+        sourceTopicId: item.topicId,
+      }));
+    const activities = [
+      ...learningActivities,
+      ...additionalTasks.map((task) => ({
+        id: task.id,
+        type: "study" as const,
+        title: task.title,
+        duration: task.duration,
+        preferredStartTime: task.preferredStartTime,
+      })),
+    ];
+    if (!activities.length) {
+      notify("Add learning logs for this date or enter an additional task first.");
+      return;
+    }
+    const { sessions, unplanned } = createSequentialStudyPlan({
+      activities,
       existingSessions: items,
       date,
       startTime,
       availableMinutes,
     });
     if (!sessions.length) {
-      notify("No remaining topic fits the available window without overlapping another session.");
+      notify("No activity fits the available window without overlapping another session.");
       return;
     }
     setGenerating(true);
     try {
-      for (const session of sessions) await addItem(session);
+      const savedAdditionalTaskIds: string[] = [];
+      for (const session of sessions) {
+        if (session.type === "learning") {
+          if (!await updateItem(session.activityId, { startTime: session.startTime })) {
+            throw new Error("Could not save the timetable start time for a learning log.");
+          }
+        } else {
+          const { activityId: _activityId, ...task } = session;
+          await addItem(task);
+          savedAdditionalTaskIds.push(session.activityId);
+        }
+      }
+      setAdditionalTasks((current) => current.filter((task) => !savedAdditionalTaskIds.includes(task.id)));
       notify(
         unplanned.length
-          ? `${sessions.length} tasks added. ${unplanned.length} topic(s) could not fit.`
-          : `${sessions.length} study tasks added.`,
+          ? `${sessions.length} activities scheduled. ${unplanned.length} did not fit in the available time.`
+          : `${sessions.length} activities scheduled.`,
       );
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not generate the timetable.");
@@ -953,13 +1045,13 @@ export default function App() {
           </>}
 
           {page === "Learning log" && <>
-            <Panel title="Record what you learned"><div className="form-grid"><Field label="Syllabus topic"><select value={selectedTopic} onChange={(event) => setSelectedTopic(event.target.value)}><option value="">Choose a topic or enter one below</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.subject} · {topic.title}</option>)}</select></Field><Field label="Topic / concept"><input value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} placeholder="What did you learn?" /></Field><Field label="Subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)}><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Study time (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><Field label="Notes" wide><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Key points and questions to revisit…" /></Field><button className="primary align-end" onClick={() => void saveActivity("learning")}>Save learning log</button></div></Panel>
+            <Panel title="Record a learning log"><div className="form-grid"><Field label="1. Choose a subject"><select value={learningSubject} onChange={(event) => { setLearningSubject(event.target.value); setLearningTopicId(""); }}><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="2. Choose a syllabus topic"><select value={learningTopicId} onChange={(event) => setLearningTopicId(event.target.value)} disabled={!learningSubject} required><option value="">{learningSubject ? "Select a topic" : "Choose a subject first"}</option>{topics.filter((topic) => topic.subject === learningSubject).map((topic) => <option key={topic.id} value={topic.id}>{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</option>)}</select></Field><Field label="Date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Learning time (minutes)"><input type="number" min="5" value={learningDuration} onChange={(event) => setLearningDuration(Number(event.target.value))} /></Field><Field label="Additional details" wide><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="What did you learn? Add key points or questions to revisit…" /></Field><button className="primary align-end" onClick={() => void saveLearningLog()}>Save learning log</button></div></Panel>
             <Panel title="Learning history">{items.filter((item) => item.type === "learning").sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} />)}{!items.some((item) => item.type === "learning") && <Empty text="Your saved learning history will appear here." />}</Panel>
           </>}
 
           {page === "Timetable" && <>
-            <Panel title="Build your study plan"><div className="form-grid"><Field label="Topic or task"><select value={selectedTopic} onChange={(event) => setSelectedTopic(event.target.value)}><option value="">Choose a syllabus topic</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.subject} · {topic.title}</option>)}</select></Field><Field label="Study date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Duration (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><Field label="Start time"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><Field label="Available minutes"><input type="number" min="15" value={availableMinutes} onChange={(event) => setAvailableMinutes(Number(event.target.value))} /></Field><button className="primary align-end" onClick={() => void saveActivity("study")}>Add study task</button><button className="primary align-end" disabled={generating} onClick={() => void generatePlan()}>{generating ? "Generating…" : "Auto-plan topics"}</button></div><p className="small-text">The planner balances subjects, reserves five-minute breaks, avoids existing study/revision sessions, and reports what does not fit.</p></Panel>
-            <Panel title={`Schedule · ${date}`}>{scheduled.map((item) => <ScheduleRow key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} onReschedule={(nextDate, time) => void reschedule(item, nextDate, time)} />)}{!scheduled.length && <Empty text="No study or revision sessions are scheduled for this date." />}</Panel>
+            <Panel title="Build your timetable"><div className="form-grid"><Field label="Timetable date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Timetable starts at"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><Field label="Available hours"><input type="number" min="0" max="24" step="1" value={availableHours} onChange={(event) => setAvailableHours(Number(event.target.value))} /></Field><Field label="Additional minutes"><input type="number" min="0" max="59" step="1" value={availableMinutePart} onChange={(event) => setAvailableMinutePart(Number(event.target.value))} /></Field></div><p className="small-text">Unscheduled learning logs for this date are scheduled first. Add any non-syllabus tasks below; the planner places activities in order, allows five-minute breaks, and avoids existing sessions.</p><div className="form-grid additional-task-form"><Field label="Additional task (not from your syllabus)"><input value={additionalTaskTitle} onChange={(event) => setAdditionalTaskTitle(event.target.value)} placeholder="e.g. Exercise, dinner, or project work" /></Field><Field label="Task duration (minutes)"><input type="number" min="5" value={additionalTaskDuration} onChange={(event) => setAdditionalTaskDuration(Number(event.target.value))} /></Field><Field label="Preferred task start"><input type="time" value={additionalTaskStartTime} onChange={(event) => setAdditionalTaskStartTime(event.target.value)} /></Field><button className="primary align-end" onClick={addAdditionalTask}><Plus size={17} />Add task</button></div>{(() => {const unscheduledLogs = items.filter((item) => item.type === "learning" && item.date === date && !item.startTime && !item.done); return <div className="timetable-queue"><h4>To schedule</h4>{unscheduledLogs.map((item) => <div className="queue-row" key={item.id}><span><b>{item.title}</b><small>{item.subject} · {item.duration || 45} min</small></span><span className="queue-type">Learning log</span></div>)}{additionalTasks.map((task) => <div className="queue-row" key={task.id}><span><b>{task.title}</b><small>{task.duration} min · preferred start {task.preferredStartTime}</small></span><button className="text-button" onClick={() => setAdditionalTasks((current) => current.filter((entry) => entry.id !== task.id))}>Remove</button></div>)}{!unscheduledLogs.length && !additionalTasks.length && <p className="small-text">No activities yet. Add a learning log or an additional task to get started.</p>}</div>;})()}<button className="primary generate-button" disabled={generating} onClick={() => void generatePlan()}>{generating ? "Generating timetable…" : "Generate timetable"}</button></Panel>
+            <Panel title={`Schedule · ${date}`}>{scheduled.map((item) => <ScheduleRow key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} onReschedule={(nextDate, time) => void reschedule(item, nextDate, time)} />)}{!scheduled.length && <Empty text="No learning, study, or revision activities are scheduled for this date." />}</Panel>
           </>}
 
           {page === "Revisions" && <>

@@ -149,6 +149,57 @@ button:focus-visible {
   text-decoration: line-through;
 }
 
+.additional-task-form,
+.timetable-queue {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #263752;
+}
+
+.timetable-queue h4 {
+  margin: 0 0 8px;
+  color: #9bc7ff;
+  font-size: 13px;
+}
+
+.queue-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #223149;
+}
+
+.queue-row > span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.queue-row b {
+  overflow-wrap: anywhere;
+  color: #e3edfc;
+  font-size: 12px;
+}
+
+.queue-row small {
+  color: #95a8c4;
+  font-size: 11px;
+}
+
+.queue-type {
+  flex: 0 0 auto;
+  color: #82b6ff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.generate-button {
+  margin-top: 18px;
+}
+
 @media (max-width: 760px) {
   .schedule-row {
     flex-wrap: wrap;

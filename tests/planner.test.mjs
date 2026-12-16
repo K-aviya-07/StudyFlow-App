@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createStudyPlan, getUnplannedTopics } from "../.test-build/planner.js";
+import { createSequentialStudyPlan, createStudyPlan, getUnplannedTopics } from "../.test-build/planner.js";
 
 const date = "2026-12-16";
 
@@ -82,4 +82,44 @@ test("does not create another study task for a topic already scheduled manually 
     { type: "study", sourceTopicId: "auto" },
   ]);
   assert.deepEqual(remaining.map((topic) => topic.id), ["new"]);
+});
+
+test("schedules learning-log entries and custom tasks in order with five-minute breaks", () => {
+  const plan = createSequentialStudyPlan({
+    activities: [
+      { id: "log-1", type: "learning", title: "Cell structure", subject: "Biology", duration: 30 },
+      { id: "task-1", type: "study", title: "Read a chapter", duration: 20, preferredStartTime: "18:40" },
+      { id: "log-2", type: "learning", title: "Cell division", subject: "Biology", duration: 25 },
+    ],
+    existingSessions: [],
+    date,
+    startTime: "18:00",
+    availableMinutes: 120,
+    now: 1,
+  });
+
+  assert.deepEqual(plan.sessions.map(({ activityId, startTime }) => [activityId, startTime]), [
+    ["log-1", "18:00"],
+    ["task-1", "18:40"],
+    ["log-2", "19:05"],
+  ]);
+  assert.deepEqual(plan.unplanned, []);
+});
+
+test("leaves activities unplanned when they do not fit the available window", () => {
+  const activities = [
+    { id: "log-1", type: "learning", title: "Cell structure", duration: 30 },
+    { id: "task-1", type: "study", title: "Read a chapter", duration: 20 },
+  ];
+  const plan = createSequentialStudyPlan({
+    activities,
+    existingSessions: [],
+    date,
+    startTime: "18:00",
+    availableMinutes: 35,
+    now: 1,
+  });
+
+  assert.equal(plan.sessions.length, 1);
+  assert.deepEqual(plan.unplanned.map(({ id }) => id), ["task-1"]);
 });
