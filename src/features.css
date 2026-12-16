@@ -9,10 +9,10 @@
 .field select {
   width: 100%;
   padding: 11px 12px;
-  border: 1px solid #e1e6ee;
+  border: 1px solid #30415b;
   border-radius: 9px;
-  color: #26334a;
-  background: #fff;
+  color: #e5eefc;
+  background: #091321;
   font: inherit;
 }
 
@@ -31,13 +31,13 @@
 .compact-field input:focus-visible,
 .checklist input:focus-visible,
 button:focus-visible {
-  outline: 3px solid #70b5a7;
+  outline: 3px solid #4285ff;
   outline-offset: 2px;
 }
 
 .subject-block {
   padding: 13px 0;
-  border-bottom: 1px solid #edf0f5;
+  border-bottom: 1px solid #263752;
 }
 
 .subject-heading {
@@ -58,7 +58,7 @@ button:focus-visible {
 
 .subject-heading small {
   margin-top: 4px;
-  color: #8994a6;
+  color: #95a8c4;
   font-size: 11px;
 }
 
@@ -81,7 +81,7 @@ button:focus-visible {
   max-height: 220px;
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid #e9edf3;
+  border: 1px solid #30415b;
   border-radius: 10px;
 }
 
@@ -89,17 +89,17 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #536078;
+  color: #bdcbe0;
   font-size: 12px;
 }
 
 .checklist input {
-  accent-color: #1c695f;
+  accent-color: #4285ff;
 }
 
 .exam-card {
   padding: 8px 0;
-  border-bottom: 1px solid #edf0f5;
+  border-bottom: 1px solid #263752;
 }
 
 .exam-details {
@@ -116,20 +116,20 @@ button:focus-visible {
   align-items: center;
   gap: 12px;
   padding: 10px 0;
-  color: #536078;
+  color: #bdcbe0;
   font-size: 12px;
 }
 
 .chart-row b {
   text-align: right;
-  color: #28786b;
+  color: #82b6ff;
 }
 
 .compact-field {
   display: grid;
   gap: 4px;
   min-width: 0;
-  color: #8994a6;
+  color: #95a8c4;
   font-size: 10px;
 }
 
@@ -137,14 +137,15 @@ button:focus-visible {
   width: 122px;
   min-width: 0;
   padding: 6px;
-  border: 1px solid #e1e6ee;
+  border: 1px solid #30415b;
   border-radius: 7px;
-  color: #536078;
+  color: #e5eefc;
+  background: #091321;
   font: inherit;
 }
 
 .schedule-row.done b {
-  color: #9ba5b4;
+  color: #8797ae;
   text-decoration: line-through;
 }
 
