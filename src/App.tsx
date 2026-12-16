@@ -34,7 +34,7 @@ import {
   X,
 } from "lucide-react";
 import { auth, configured, db } from "./firebase";
-import { createSequentialStudyPlan, getTopicRangeIds, getUnscheduledLearningLogs } from "./planner";
+import { createSequentialStudyPlan, getUnscheduledLearningLogs } from "./planner";
 import { parseSyllabusText } from "./syllabus";
 
 type ItemType = "subject" | "topic" | "study" | "learning" | "revision" | "settings";
@@ -65,7 +65,16 @@ type Exam = {
   date: string;
   topicIds: string[];
   preparedTopicIds?: string[];
+  subjects?: ExamSubject[];
 };
+type ExamSubject = {
+  subject: string;
+  date: string;
+  time: string;
+  topicIds: string[];
+  preparedTopicIds: string[];
+};
+type ExamSubjectDraft = ExamSubject;
 type AdditionalTask = {
   id: string;
   date: string;
@@ -97,6 +106,15 @@ const isValidDate = (value: string) => {
   const date = new Date(year, month - 1, day);
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
 };
+const getExamSubjects = (exam: Exam): ExamSubject[] => exam.subjects?.length
+  ? exam.subjects
+  : [{
+      subject: exam.subject,
+      date: exam.date,
+      time: "",
+      topicIds: exam.topicIds || [],
+      preparedTopicIds: exam.preparedTopicIds || [],
+    }];
 const sections = [
   ["Overview", LayoutDashboard],
   ["Subjects", BookOpen],
@@ -133,9 +151,6 @@ export default function App() {
   const [reviewingDraftId, setReviewingDraftId] = useState<string | null>(null);
   const [semesterCount, setSemesterCount] = useState(1);
   const [currentSemester, setCurrentSemester] = useState(1);
-  const [topicTitle, setTopicTitle] = useState("");
-  const [topicSubject, setTopicSubject] = useState("");
-  const [topicUnit, setTopicUnit] = useState("");
   const [duration, setDuration] = useState(45);
   const [selectedTopic, setSelectedTopic] = useState("");
   const [learningSubject, setLearningSubject] = useState("");
@@ -151,12 +166,8 @@ export default function App() {
   const [additionalTaskStartTime, setAdditionalTaskStartTime] = useState("19:00");
   const [notes, setNotes] = useState("");
   const [examTitle, setExamTitle] = useState("");
-  const [examSubject, setExamSubject] = useState("");
-  const [examDate, setExamDate] = useState("");
-  const [examTopicSearch, setExamTopicSearch] = useState("");
-  const [examTopicFromId, setExamTopicFromId] = useState("");
-  const [examTopicToId, setExamTopicToId] = useState("");
-  const [examExceptionIds, setExamExceptionIds] = useState<string[]>([]);
+  const [examSubjectDrafts, setExamSubjectDrafts] = useState<Record<string, ExamSubjectDraft>>({});
+  const [examPickerSubject, setExamPickerSubject] = useState<string | null>(null);
   const [pendingDate, setPendingDate] = useState(today());
   const [generating, setGenerating] = useState(false);
 
@@ -193,21 +204,14 @@ export default function App() {
     setLearningTopicId("");
     setAdditionalTasks([]);
     setAdditionalTaskTitle("");
-    setTopicTitle("");
-    setTopicSubject("");
-    setTopicUnit("");
     setSubjectDrafts([]);
     setReviewingDraftId(null);
     setSemesterCount(1);
     setCurrentSemester(1);
     setNotes("");
     setExamTitle("");
-    setExamSubject("");
-    setExamDate("");
-    setExamTopicSearch("");
-    setExamTopicFromId("");
-    setExamTopicToId("");
-    setExamExceptionIds([]);
+    setExamSubjectDrafts({});
+    setExamPickerSubject(null);
     if (!user) {
       setItems([]);
       setExams([]);
@@ -459,6 +463,48 @@ export default function App() {
     setSubjectDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, ...patch } : draft));
   }
 
+  function getExamDraft(subject: string): ExamSubjectDraft {
+    return examSubjectDrafts[subject] || {
+      subject,
+      date: "",
+      time: "",
+      topicIds: [],
+      preparedTopicIds: [],
+    };
+  }
+
+  function updateExamDraft(subject: string, patch: Partial<ExamSubjectDraft>) {
+    setExamSubjectDrafts((current) => ({
+      ...current,
+      [subject]: {
+        ...(current[subject] || { subject, date: "", time: "", topicIds: [], preparedTopicIds: [] }),
+        ...patch,
+      },
+    }));
+  }
+
+  function toggleExamUnit(subject: string, unitTopics: StudyItem[], selected: boolean) {
+    const draft = getExamDraft(subject);
+    const topicIds = new Set(draft.topicIds);
+    for (const topic of unitTopics) {
+      if (selected) topicIds.add(topic.id);
+      else topicIds.delete(topic.id);
+    }
+    const preparedTopicIds = new Set(draft.preparedTopicIds);
+    if (!selected) unitTopics.forEach((topic) => preparedTopicIds.delete(topic.id));
+    updateExamDraft(subject, { topicIds: [...topicIds], preparedTopicIds: [...preparedTopicIds] });
+  }
+
+  function toggleExamTopic(subject: string, topicId: string, selected: boolean) {
+    const draft = getExamDraft(subject);
+    const topicIds = new Set(draft.topicIds);
+    if (selected) topicIds.add(topicId);
+    else topicIds.delete(topicId);
+    const preparedTopicIds = new Set(draft.preparedTopicIds);
+    if (!selected) preparedTopicIds.delete(topicId);
+    updateExamDraft(subject, { topicIds: [...topicIds], preparedTopicIds: [...preparedTopicIds] });
+  }
+
   async function saveSubjectDraft(draft: SubjectDraft, importSyllabus: boolean) {
     const name = draft.name.trim();
     if (!name) {
@@ -521,7 +567,6 @@ export default function App() {
     if (!settings || nextSemester < 1 || nextSemester > semesterCount) return;
     if (!await updateItem(settings.id, { currentSemester: nextSemester })) return;
     setCurrentSemester(nextSemester);
-    setTopicSubject("");
     setSubjectDrafts([]);
     setReviewingDraftId(null);
   }
@@ -572,36 +617,6 @@ export default function App() {
     await deleteDoc(doc(db, "users", user.uid, "items", item.id));
   }
 
-  async function saveTopic(event: React.FormEvent) {
-    event.preventDefault();
-    const title = topicTitle.trim();
-    if (!title || !semesterSubjects.some((subject) => subject.title === topicSubject)) {
-      notify("Choose a subject in the current semester.");
-      return;
-    }
-    const numericDuration = Number(duration);
-    if (!Number.isFinite(numericDuration) || numericDuration < 5) {
-      notify("Topic duration must be at least five minutes.");
-      return;
-    }
-    try {
-      await addItem({
-        type: "topic",
-        title,
-        subject: topicSubject,
-        unit: topicUnit.trim(),
-        duration: numericDuration,
-        done: false,
-        createdAt: Date.now(),
-      });
-      setTopicTitle("");
-      setTopicUnit("");
-      notify("Topic added.");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not add topic.");
-    }
-  }
-
   async function editTopic(topic: StudyItem) {
     const title = window.prompt("Topic name", topic.title);
     if (title === null || !title.trim()) return;
@@ -626,10 +641,8 @@ export default function App() {
 
   async function saveActivity(type: "study" | "revision") {
     const topic = topicMap.get(selectedTopic);
-    const title = topic?.title || topicTitle.trim();
-    const subject = topic?.subject || topicSubject;
-    if (!title) {
-      notify("Select a syllabus topic or enter a task name.");
+    if (!topic) {
+      notify("Select a syllabus topic.");
       return;
     }
     if (!date || !Number.isFinite(duration) || duration < 5) {
@@ -639,10 +652,10 @@ export default function App() {
     try {
       await addItem({
         type,
-        title,
-        subject,
-        ...(topic ? { topicId: topic.id } : {}),
-        ...(type === "study" && topic ? { sourceTopicId: topic.id } : {}),
+        title: topic.title,
+        subject: topic.subject,
+        topicId: topic.id,
+        ...(type === "study" ? { sourceTopicId: topic.id } : {}),
         date,
         duration,
         notes: notes.trim(),
@@ -651,7 +664,6 @@ export default function App() {
         createdAt: Date.now(),
       });
       setNotes("");
-      setTopicTitle("");
       notify(type === "revision" ? "Revision scheduled." : "Study task scheduled.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save this activity.");
@@ -793,26 +805,31 @@ export default function App() {
 
   async function saveExam(event: React.FormEvent) {
     event.preventDefault();
-    if (!examTitle.trim() || !examSubject || !examDate) return;
-    const subjectTopics = items
-      .filter((item) => item.type === "topic" && item.subject === examSubject)
-      .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
-    const topicIds = getTopicRangeIds(
-      subjectTopics.map((topic) => topic.id),
-      examTopicFromId,
-      examTopicToId,
-      examExceptionIds,
-    );
-    if (topicIds === null) {
-      notify("Choose both the start and end topics for the syllabus range.");
+    if (!examTitle.trim()) {
+      notify("Enter an exam name.");
       return;
     }
+    const examSubjects = subjects
+      .map((entry) => examSubjectDrafts[entry.title])
+      .filter((entry): entry is ExamSubjectDraft => Boolean(entry?.topicIds.length));
+    if (!examSubjects.length) {
+      notify("Choose syllabus topics for at least one subject.");
+      return;
+    }
+    if (examSubjects.some((entry) => !isValidDate(entry.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time))) {
+      notify("Choose a valid exam date and time for each subject with selected topics.");
+      return;
+    }
+    const topicIds = [...new Set(examSubjects.flatMap((entry) => entry.topicIds))];
+    const preparedTopicIds = [...new Set(examSubjects.flatMap((entry) => entry.preparedTopicIds))];
+    const firstExamDate = [...examSubjects].sort((a, b) => a.date.localeCompare(b.date))[0].date;
     const exam = {
       title: examTitle.trim(),
-      subject: examSubject,
-      date: examDate,
+      subject: examSubjects.map((entry) => entry.subject).join(", "),
+      date: firstExamDate,
       topicIds,
-      preparedTopicIds: [],
+      preparedTopicIds,
+      subjects: examSubjects.map((entry) => ({ ...entry })),
     };
     try {
       if (!user) throw new Error("Sign in or continue offline first.");
@@ -823,11 +840,7 @@ export default function App() {
         await addDoc(collection(db, "users", user.uid, "exams"), exam);
       }
       setExamTitle("");
-      setExamDate("");
-      setExamTopicSearch("");
-      setExamTopicFromId("");
-      setExamTopicToId("");
-      setExamExceptionIds([]);
+      setExamSubjectDrafts({});
       notify("Examination saved.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save examination.");
@@ -837,21 +850,8 @@ export default function App() {
   async function editExam(exam: Exam) {
     const title = window.prompt("Examination name", exam.title);
     if (title === null || !title.trim()) return;
-    const nextDate = window.prompt("Exam date (YYYY-MM-DD)", exam.date);
-    if (nextDate === null || !isValidDate(nextDate)) {
-      notify("Enter the date as YYYY-MM-DD.");
-      return;
-    }
-    const subject = window.prompt("Subject", exam.subject);
-    if (subject === null || !subject.trim()) return;
     try {
-      const patch = {
-        title: title.trim(),
-        date: nextDate,
-        subject: subject.trim(),
-        topicIds: exam.topicIds || [],
-        preparedTopicIds: exam.preparedTopicIds || [],
-      };
+      const patch = { title: title.trim() };
       if (user?.uid === "local-device") {
         setExams((current) => current.map((entry) => (entry.id === exam.id ? { ...entry, ...patch } : entry)));
       } else {
@@ -878,42 +878,40 @@ export default function App() {
     }
   }
 
-  async function setExamTopic(exam: Exam, topicId: string, included: boolean) {
+  async function updateExamSubject(exam: Exam, subjectName: string, patch: Partial<ExamSubject>) {
     if (!user) return;
     const currentExam = exams.find((entry) => entry.id === exam.id) || exam;
-    const topicIds = new Set(currentExam.topicIds || []);
-    if (included) topicIds.add(topicId);
-    else topicIds.delete(topicId);
-    const patch = { topicIds: [...topicIds] };
+    const examSubjects = getExamSubjects(currentExam).map((entry) => entry.subject === subjectName ? { ...entry, ...patch } : entry);
+    const topicIds = [...new Set(examSubjects.flatMap((entry) => entry.topicIds))];
+    const preparedTopicIds = [...new Set(examSubjects.flatMap((entry) => entry.preparedTopicIds))];
+    const dates = examSubjects.map((entry) => entry.date).filter(isValidDate).sort();
+    const data = {
+      subjects: examSubjects,
+      subject: examSubjects.map((entry) => entry.subject).join(", "),
+      date: dates[0] || currentExam.date,
+      topicIds,
+      preparedTopicIds,
+    };
     try {
-      setExams((current) => current.map((entry) => entry.id === exam.id ? { ...entry, ...patch } : entry));
+      setExams((current) => current.map((entry) => entry.id === exam.id ? { ...entry, ...data } : entry));
       if (user.uid !== "local-device") {
         if (!db) throw new Error("Cloud storage is not configured.");
-        await updateDoc(doc(db, "users", user.uid, "exams", exam.id), patch);
+        await updateDoc(doc(db, "users", user.uid, "exams", exam.id), data);
       }
     } catch (error) {
       setExams((current) => current.map((entry) => entry.id === exam.id ? currentExam : entry));
-      notify(error instanceof Error ? error.message : "Could not update exam topics.");
+      notify(error instanceof Error ? error.message : "Could not update subject exam details.");
     }
   }
 
-  async function setExamPrepared(exam: Exam, topicId: string, prepared: boolean) {
-    if (!user) return;
+  async function setExamPrepared(exam: Exam, subjectName: string, topicId: string, prepared: boolean) {
     const currentExam = exams.find((entry) => entry.id === exam.id) || exam;
-    const preparedTopicIds = new Set(currentExam.preparedTopicIds || []);
+    const subject = getExamSubjects(currentExam).find((entry) => entry.subject === subjectName);
+    if (!subject) return;
+    const preparedTopicIds = new Set(subject.preparedTopicIds);
     if (prepared) preparedTopicIds.add(topicId);
     else preparedTopicIds.delete(topicId);
-    const patch = { preparedTopicIds: [...preparedTopicIds] };
-    try {
-      setExams((current) => current.map((entry) => entry.id === exam.id ? { ...entry, ...patch } : entry));
-      if (user.uid !== "local-device") {
-        if (!db) throw new Error("Cloud storage is not configured.");
-        await updateDoc(doc(db, "users", user.uid, "exams", exam.id), patch);
-      }
-    } catch (error) {
-      setExams((current) => current.map((entry) => entry.id === exam.id ? currentExam : entry));
-      notify(error instanceof Error ? error.message : "Could not update exam preparation.");
-    }
+    await updateExamSubject(exam, subjectName, { preparedTopicIds: [...preparedTopicIds] });
   }
 
   async function signOutApp() {
@@ -1062,23 +1060,12 @@ export default function App() {
   const totalTopicMinutes = items
     .filter((item) => ["study", "learning", "revision"].includes(item.type) && item.done)
     .reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
-  const examSyllabusTopics = topics
-    .filter((topic) => topic.subject === examSubject)
-    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
-  const visibleExamTopics = examSyllabusTopics.filter((topic) =>
-    `${topic.unit || ""} ${topic.title}`.toLocaleLowerCase().includes(examTopicSearch.trim().toLocaleLowerCase()),
-  );
-  const examRangeOptions = [
-    ...examSyllabusTopics.filter((topic) => [examTopicFromId, examTopicToId].includes(topic.id)),
-    ...visibleExamTopics,
-  ].filter((topic, index, topicsForRange) => topicsForRange.findIndex((entry) => entry.id === topic.id) === index);
-  const examFromIndex = examSyllabusTopics.findIndex((topic) => topic.id === examTopicFromId);
-  const examToIndex = examSyllabusTopics.findIndex((topic) => topic.id === examTopicToId);
-  const examRangeTopicIds = examFromIndex >= 0 && examToIndex >= 0
-    ? new Set(examSyllabusTopics.slice(Math.min(examFromIndex, examToIndex), Math.max(examFromIndex, examToIndex) + 1).map((topic) => topic.id))
-    : new Set<string>();
   const reviewingDraft = subjectDrafts.find((draft) => draft.id === reviewingDraftId);
   const syllabusReview = parseSyllabusText(reviewingDraft?.preview || "");
+  const examPickerTopics = examPickerSubject
+    ? topics.filter((topic) => topic.subject === examPickerSubject)
+    : [];
+  const examPickerDraft = examPickerSubject ? getExamDraft(examPickerSubject) : null;
 
   return (
     <div className="app-shell">
@@ -1143,7 +1130,6 @@ export default function App() {
                 {!semesterSetupSaved && <p className="small-text">Save the semester count to continue adding subjects.</p>}
               </div>
             </Panel>
-            <Panel title="Add a syllabus topic"><form className="form-grid" onSubmit={saveTopic}><Field label="Topic name"><input value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} placeholder="e.g. Cell structure" required /></Field><Field label="Subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)} required><option value="">Select a subject</option>{semesterSubjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Unit"><input value={topicUnit} onChange={(event) => setTopicUnit(event.target.value)} placeholder="e.g. Unit 1" /></Field><Field label="Estimated study time (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><button className="primary align-end"><Plus size={17} />Add topic</button></form></Panel>
             <Panel title={`Subjects and units · ${semesterLabel}`}>
               {semesterSubjects.map((entry) => {
                 const subjectTopics = topics.filter((topic) => topic.subject === entry.title);
@@ -1194,8 +1180,50 @@ export default function App() {
           </>}
 
           {page === "Exams" && <>
-            <Panel title="Add an examination"><form className="form-grid" onSubmit={saveExam}><Field label="Exam name"><input value={examTitle} onChange={(event) => setExamTitle(event.target.value)} required /></Field><Field label="Subject"><select value={examSubject} onChange={(event) => { setExamSubject(event.target.value); setExamTopicSearch(""); setExamTopicFromId(""); setExamTopicToId(""); setExamExceptionIds([]); }} required><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Exam date"><input type="date" value={examDate} onChange={(event) => setExamDate(event.target.value)} required /></Field><Field label="Search syllabus topics" wide><input type="search" value={examTopicSearch} onChange={(event) => setExamTopicSearch(event.target.value)} placeholder="Search by topic or unit" disabled={!examSubject} /></Field><Field label="From topic"><select value={examTopicFromId} onChange={(event) => setExamTopicFromId(event.target.value)} disabled={!examSubject}><option value="">Choose start topic</option>{examRangeOptions.map((topic) => <option key={topic.id} value={topic.id}>{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</option>)}</select></Field><Field label="To topic"><select value={examTopicToId} onChange={(event) => setExamTopicToId(event.target.value)} disabled={!examSubject}><option value="">Choose end topic</option>{examRangeOptions.map((topic) => <option key={topic.id} value={topic.id}>{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</option>)}</select></Field><Field label="Additional topics outside the range" wide><div className="checklist">{visibleExamTopics.filter((topic) => !examRangeTopicIds.has(topic.id)).map((topic) => <label key={topic.id}><input type="checkbox" checked={examExceptionIds.includes(topic.id)} onChange={(event) => setExamExceptionIds((current) => event.target.checked ? [...current, topic.id] : current.filter((id) => id !== topic.id))} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}{examSubject && !examSyllabusTopics.length && <span className="small-text">No syllabus topics have been added for this subject.</span>}{examSubject && examSyllabusTopics.length > 0 && !visibleExamTopics.length && <span className="small-text">No matching topics found.</span>}</div></Field><button className="primary align-end">Add examination</button></form></Panel>
-            <Panel title="Examination calendar">{allExams.map((exam) => <div className="exam-card" key={exam.id}><div className="exam-row"><div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div><div className="exam-details"><b>{exam.title}</b><small>{exam.subject} · {exam.date} · {exam.date >= today() ? `${Math.ceil((new Date(`${exam.date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86_400_000)} days left` : "Past examination"}</small></div><button className="text-button" onClick={() => void editExam(exam)}>Edit</button><button className="icon-button" aria-label={`Delete ${exam.title}`} onClick={() => void deleteExam(exam)}><Trash2 size={16} /></button></div><ExamProgress exam={exam} topics={topicMap} availableTopics={topics.filter((topic) => topic.subject === exam.subject)} onInclude={(topicId, included) => void setExamTopic(exam, topicId, included)} onToggle={(topicId, prepared) => void setExamPrepared(exam, topicId, prepared)} /></div>)}{!allExams.length && <Empty text="Your examinations will appear here." />}</Panel>
+            <Panel title="Add an examination">
+              <form className="exam-form" onSubmit={saveExam}>
+                <Field label="Exam name"><input value={examTitle} onChange={(event) => setExamTitle(event.target.value)} placeholder="e.g. Final examinations" required /></Field>
+                <p className="small-text">Set a date and time for each subject, then select the units or topics included in that exam.</p>
+                {!subjects.length && <Empty text="Add subjects before creating an examination." />}
+                {subjects.map((entry) => {
+                  const draft = getExamDraft(entry.title);
+                  const subjectTopics = topics.filter((topic) => topic.subject === entry.title);
+                  const selectedTopics = subjectTopics.filter((topic) => draft.topicIds.includes(topic.id));
+                  const prepared = new Set(draft.preparedTopicIds);
+                  return <section className="exam-subject-draft" key={entry.id}>
+                    <div className="exam-subject-fields">
+                      <b>{entry.title}</b>
+                      <label className="compact-field">Exam date<input type="date" value={draft.date} onChange={(event) => updateExamDraft(entry.title, { date: event.target.value })} /></label>
+                      <label className="compact-field">Time<input type="time" value={draft.time} onChange={(event) => updateExamDraft(entry.title, { time: event.target.value })} /></label>
+                    </div>
+                    <div className="exam-portion-row">
+                      <span className="small-text">Syllabus portion</span>
+                      <button type="button" className="text-button" disabled={!subjectTopics.length} onClick={() => setExamPickerSubject(entry.title)}>
+                        {draft.topicIds.length ? `Choose portion · ${draft.topicIds.length} selected` : "Choose units/topics"}
+                      </button>
+                    </div>
+                    {selectedTopics.length > 0 && <>
+                      <ProgressRow label={`${entry.title} preparation`} done={selectedTopics.filter((topic) => prepared.has(topic.id)).length} total={selectedTopics.length} />
+                      <div className="checklist">{selectedTopics.map((topic) => <label key={topic.id}><input type="checkbox" checked={prepared.has(topic.id)} onChange={(event) => {
+                        const next = new Set(draft.preparedTopicIds);
+                        if (event.target.checked) next.add(topic.id);
+                        else next.delete(topic.id);
+                        updateExamDraft(entry.title, { preparedTopicIds: [...next] });
+                      }} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}</div>
+                    </>}
+                    {!subjectTopics.length && <span className="small-text">No syllabus topics added for this subject.</span>}
+                  </section>;
+                })}
+                <button className="primary align-end" disabled={!subjects.length}>Add examination</button>
+              </form>
+            </Panel>
+            <Panel title="Examination calendar">{allExams.map((exam) => {
+              const examSubjects = getExamSubjects(exam);
+              return <div className="exam-card" key={exam.id}>
+                <div className="exam-row"><div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div><div className="exam-details"><b>{exam.title}</b><small>{examSubjects.length} subject(s) · {exam.date} · {exam.date >= today() ? `${Math.ceil((new Date(`${exam.date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86_400_000)} days left` : "Past examination"}</small></div><button className="text-button" onClick={() => void editExam(exam)}>Edit</button><button className="icon-button" aria-label={`Delete ${exam.title}`} onClick={() => void deleteExam(exam)}><Trash2 size={16} /></button></div>
+                {examSubjects.map((examSubject) => <ExamSubjectProgress key={examSubject.subject} examSubject={examSubject} topics={topicMap} onDateChange={(date) => void updateExamSubject(exam, examSubject.subject, { date })} onTimeChange={(time) => void updateExamSubject(exam, examSubject.subject, { time })} onToggle={(topicId, isPrepared) => void setExamPrepared(exam, examSubject.subject, topicId, isPrepared)} />)}
+              </div>;
+            })}{!allExams.length && <Empty text="Your examinations will appear here." />}</Panel>
           </>}
 
           {page === "Analytics" && <>
@@ -1217,6 +1245,30 @@ export default function App() {
             <button className="text-button" onClick={() => setReviewingDraftId(null)}>Close</button>
             <button className="primary" disabled={!reviewingDraft.name.trim() || !reviewingDraft.preview.trim()} onClick={() => void saveSubjectDraft(reviewingDraft, true)}>Import reviewed syllabus</button>
           </div>
+        </section>
+      </div>}
+      {examPickerSubject && examPickerDraft && <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExamPickerSubject(null); }}>
+        <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="exam-picker-title">
+          <div className="panel-head"><h3 id="exam-picker-title">Choose portion · {examPickerSubject}</h3><button className="icon-button" aria-label="Close portion selector" onClick={() => setExamPickerSubject(null)}>×</button></div>
+          <p className="small-text">Select a whole unit or choose individual topics. Selected topics will appear as preparation checkboxes.</p>
+          {(() => {
+            const units = [...new Set(examPickerTopics.map((topic) => topic.unit?.trim()).filter(Boolean))] as string[];
+            const unassigned = examPickerTopics.filter((topic) => !topic.unit?.trim());
+            const renderUnit = (unit: string, unitTopics: StudyItem[]) => {
+              const ids = new Set(examPickerDraft.topicIds);
+              const allSelected = unitTopics.length > 0 && unitTopics.every((topic) => ids.has(topic.id));
+              return <section className="exam-picker-unit" key={unit}>
+                <label className="exam-picker-unit-title"><input type="checkbox" checked={allSelected} onChange={(event) => toggleExamUnit(examPickerSubject, unitTopics, event.target.checked)} />{unit}</label>
+                <div className="checklist">{unitTopics.map((topic) => <label key={topic.id}><input type="checkbox" checked={ids.has(topic.id)} onChange={(event) => toggleExamTopic(examPickerSubject, topic.id, event.target.checked)} />{topic.title}</label>)}</div>
+              </section>;
+            };
+            return <>
+              {units.map((unit) => renderUnit(unit, examPickerTopics.filter((topic) => topic.unit?.trim() === unit)))}
+              {unassigned.length > 0 && renderUnit("Other topics", unassigned)}
+              {!examPickerTopics.length && <Empty text="No syllabus topics have been added to this subject." />}
+            </>;
+          })()}
+          <div className="syllabus-modal-actions"><button className="primary" onClick={() => setExamPickerSubject(null)}>Done</button></div>
         </section>
       </div>}
       {toast && <div className="toast" role="status">{toast}</div>}
@@ -1251,30 +1303,27 @@ function ScheduleRow({ item, onToggle, onDelete, onReschedule }: { item: StudyIt
   return <div className={item.done ? "schedule-row done" : "schedule-row"}><span className="time-pill">{item.startTime || "—"}</span><div><b>{item.title}</b><small>{[item.subject, item.date, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : "", item.previousDates?.length ? `Previously ${item.previousDates.join(" → ")}` : ""].filter(Boolean).join(" · ")}</small></div><label className="compact-field">Date<input aria-label={`Reschedule ${item.title}`} type="date" value={item.date || today()} onChange={(event) => onReschedule(event.target.value, item.startTime)} /></label><label className="compact-field">Time<input aria-label={`Change time for ${item.title}`} type="time" value={item.startTime || "18:00"} onChange={(event) => onReschedule(item.date || today(), event.target.value)} /></label><button className="check" aria-label={item.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><button className="icon-button" aria-label={`Delete ${item.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
 }
 function ExamSummary({ exam, topicMap }: { exam: Exam; topicMap: Map<string, StudyItem> }) {
-  const linked = (exam.topicIds || []).map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
-  const done = linked.filter((topic) => (exam.preparedTopicIds || []).includes(topic.id)).length;
-  return <div className="exam-row"><div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div><div><b>{exam.title}</b><small>{exam.subject} · {Math.ceil((new Date(`${exam.date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86_400_000)} days · {done}/{linked.length} topics ready</small></div></div>;
+  const examSubjects = getExamSubjects(exam);
+  const total = examSubjects.reduce((sum, entry) => sum + entry.topicIds.length, 0);
+  const done = examSubjects.reduce((sum, entry) => sum + entry.topicIds.filter((id) => entry.preparedTopicIds.includes(id) && topicMap.has(id)).length, 0);
+  return <div className="exam-row"><div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div><div><b>{exam.title}</b><small>{examSubjects.map((entry) => entry.subject).join(", ")} · {Math.ceil((new Date(`${exam.date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86_400_000)} days · {done}/{total} topics ready</small></div></div>;
 }
-function ExamProgress({ exam, topics, availableTopics, onInclude, onToggle }: {
-  exam: Exam;
+function ExamSubjectProgress({ examSubject, topics, onDateChange, onTimeChange, onToggle }: {
+  examSubject: ExamSubject;
   topics: Map<string, StudyItem>;
-  availableTopics: StudyItem[];
-  onInclude: (topicId: string, included: boolean) => void;
   onToggle: (topicId: string, done: boolean) => void;
+  onDateChange: (date: string) => void;
+  onTimeChange: (time: string) => void;
 }) {
-  const linked = (exam.topicIds || []).map((id) => topics.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
-  const prepared = new Set(exam.preparedTopicIds || []);
+  const linked = examSubject.topicIds.map((id) => topics.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
+  const prepared = new Set(examSubject.preparedTopicIds);
   const done = linked.filter((topic) => prepared.has(topic.id)).length;
-  const selectable = [...new Map([...availableTopics, ...linked].map((topic) => [topic.id, topic])).values()];
-  return <div className="exam-progress">
-    <ProgressRow label="Syllabus preparation" done={done} total={linked.length} />
-    {selectable.length > 0 && <div className="checklist">{selectable.map((topic) => {
-      const included = (exam.topicIds || []).includes(topic.id);
-      return <div className="exam-topic" key={topic.id}>
-        <label><input type="checkbox" checked={included} onChange={(event) => onInclude(topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>
-        {included && <label className="exam-topic-done"><input type="checkbox" checked={prepared.has(topic.id)} onChange={(event) => onToggle(topic.id, event.target.checked)} />Prepared for this exam</label>}
-      </div>;
-    })}</div>}
-    {!selectable.length && <small className="small-text">No syllabus topics are linked to this examination.</small>}
-  </div>;
+  return <section className="exam-subject-saved">
+    <div className="exam-subject-saved-head"><b>{examSubject.subject}</b><span>{examSubject.date} {examSubject.time}</span></div>
+    <div className="exam-subject-saved-fields"><label className="compact-field">Exam date<input aria-label={`${examSubject.subject} exam date`} type="date" value={examSubject.date} onChange={(event) => onDateChange(event.target.value)} /></label><label className="compact-field">Time<input aria-label={`${examSubject.subject} exam time`} type="time" value={examSubject.time} onChange={(event) => onTimeChange(event.target.value)} /></label></div>
+    <ProgressRow label={`${examSubject.subject} preparation`} done={done} total={linked.length} />
+    {linked.length > 0
+      ? <div className="checklist">{linked.map((topic) => <label key={topic.id}><input type="checkbox" checked={prepared.has(topic.id)} onChange={(event) => onToggle(topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}</div>
+      : <small className="small-text">No syllabus topics are selected for this subject.</small>}
+  </section>;
 }
