@@ -40,6 +40,104 @@ button:focus-visible {
   border-bottom: 1px solid #263752;
 }
 
+.subject-drafts {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #263752;
+}
+
+.subject-draft {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid #30415b;
+  border-radius: 10px;
+  background: #0c1525;
+}
+
+.subject-draft > input {
+  min-width: 0;
+  flex: 1;
+  padding: 10px 11px;
+  border: 1px solid #30415b;
+  border-radius: 8px;
+  background: #091321;
+  color: #e5eefc;
+}
+
+.upload-syllabus {
+  position: relative;
+  display: inline-flex;
+  min-height: 40px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+  padding: 8px 10px;
+  border: 1px solid #30415b;
+  border-radius: 8px;
+  color: #9bc7ff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.upload-syllabus:hover {
+  border-color: #3b70b7;
+  background: #142747;
+}
+
+.upload-syllabus input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.syllabus-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(2 7 15 / 78%);
+  backdrop-filter: blur(5px);
+}
+
+.syllabus-modal {
+  display: grid;
+  width: min(100%, 760px);
+  max-height: min(90vh, 900px);
+  gap: 12px;
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid #30415b;
+  border-radius: 15px;
+  background: #101a2b;
+  box-shadow: 0 24px 70px rgb(0 0 0 / 45%);
+}
+
+.syllabus-modal .panel-head {
+  margin-bottom: 0;
+}
+
+.syllabus-modal .field textarea {
+  min-height: 220px;
+}
+
+.syllabus-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
 .subject-heading {
   display: flex;
   align-items: center;
@@ -252,6 +350,22 @@ button:focus-visible {
 }
 
 @media (max-width: 760px) {
+  .subject-draft {
+    flex-wrap: wrap;
+  }
+
+  .subject-draft > input {
+    flex-basis: 100%;
+  }
+
+  .upload-syllabus {
+    flex: 1;
+  }
+
+  .syllabus-modal {
+    padding: 17px;
+  }
+
   .schedule-row {
     flex-wrap: wrap;
   }

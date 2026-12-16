@@ -73,6 +73,12 @@ type AdditionalTask = {
   duration: number;
   preferredStartTime: string;
 };
+type SubjectDraft = {
+  id: string;
+  name: string;
+  preview: string;
+  busy: boolean;
+};
 type SessionUser = User | { uid: "local-device"; email: string };
 type NewItem = Omit<StudyItem, "id">;
 
@@ -123,7 +129,8 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState("");
 
-  const [subjectName, setSubjectName] = useState("");
+  const [subjectDrafts, setSubjectDrafts] = useState<SubjectDraft[]>([]);
+  const [reviewingDraftId, setReviewingDraftId] = useState<string | null>(null);
   const [semesterCount, setSemesterCount] = useState(1);
   const [currentSemester, setCurrentSemester] = useState(1);
   const [topicTitle, setTopicTitle] = useState("");
@@ -151,8 +158,6 @@ export default function App() {
   const [examTopicToId, setExamTopicToId] = useState("");
   const [examExceptionIds, setExamExceptionIds] = useState<string[]>([]);
   const [pendingDate, setPendingDate] = useState(today());
-  const [pdfPreview, setPdfPreview] = useState("");
-  const [pdfBusy, setPdfBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
 
   const notify = (message: string) => {
@@ -191,7 +196,8 @@ export default function App() {
     setTopicTitle("");
     setTopicSubject("");
     setTopicUnit("");
-    setSubjectName("");
+    setSubjectDrafts([]);
+    setReviewingDraftId(null);
     setSemesterCount(1);
     setCurrentSemester(1);
     setNotes("");
@@ -202,7 +208,6 @@ export default function App() {
     setExamTopicFromId("");
     setExamTopicToId("");
     setExamExceptionIds([]);
-    setPdfPreview("");
     if (!user) {
       setItems([]);
       setExams([]);
@@ -446,24 +451,49 @@ export default function App() {
     }
   }
 
-  async function saveSubject(event: React.FormEvent) {
-    event.preventDefault();
-    const name = subjectName.trim();
-    if (!semesterSetupSaved) {
-      notify("Save the semester setup before adding subjects.");
+  function addSubjectDraft() {
+    setSubjectDrafts((current) => [...current, { id: crypto.randomUUID(), name: "", preview: "", busy: false }]);
+  }
+
+  function updateSubjectDraft(id: string, patch: Partial<SubjectDraft>) {
+    setSubjectDrafts((current) => current.map((draft) => draft.id === id ? { ...draft, ...patch } : draft));
+  }
+
+  async function saveSubjectDraft(draft: SubjectDraft, importSyllabus: boolean) {
+    const name = draft.name.trim();
+    if (!name) {
+      notify("Enter a subject name first.");
       return;
     }
-    if (!name) return;
-    if (items.some((entry) => entry.type === "subject" && entry.title.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-      notify("That subject already exists.");
+    if (items.some((entry) => entry.type === "subject" && entry.semester === semesterLabel && entry.title.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      notify("That subject already exists in this semester.");
+      return;
+    }
+    const extractedTopics = importSyllabus
+      ? parseSyllabusText(draft.preview).flatMap((unit) => unit.topics.map((title) => ({ title, unit: unit.title }))).slice(0, 250)
+      : [];
+    if (importSyllabus && !extractedTopics.length) {
+      notify("No topic-like lines were found. Review the text or save the subject without importing.");
       return;
     }
     try {
       await addItem({ type: "subject", title: name, semester: semesterLabel, createdAt: Date.now() });
-      setSubjectName("");
-      notify("Subject added.");
+      for (const [index, topic] of extractedTopics.entries()) {
+        await addItem({
+          type: "topic",
+          title: topic.title,
+          subject: name,
+          unit: topic.unit,
+          duration: 45,
+          done: false,
+          createdAt: Date.now() + index,
+        });
+      }
+      setSubjectDrafts((current) => current.filter((entry) => entry.id !== draft.id));
+      setReviewingDraftId(null);
+      notify(importSyllabus ? `Subject added with ${extractedTopics.length} reviewed topic(s).` : "Subject added.");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not add subject.");
+      notify(error instanceof Error ? error.message : "Could not save this subject.");
     }
   }
 
@@ -492,7 +522,8 @@ export default function App() {
     if (!await updateItem(settings.id, { currentSemester: nextSemester })) return;
     setCurrentSemester(nextSemester);
     setTopicSubject("");
-    setPdfPreview("");
+    setSubjectDrafts([]);
+    setReviewingDraftId(null);
   }
 
   async function renameSubject(subject: StudyItem) {
@@ -898,15 +929,14 @@ export default function App() {
     }
   }
 
-  async function extractSyllabus(file?: File) {
+  async function extractSyllabus(draftId: string, file?: File) {
     if (!file) return;
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
     if (!isPdf && !file.type.startsWith("image/")) {
       notify("Choose a PDF or image file.");
       return;
     }
-    setPdfBusy(true);
-    setPdfPreview("");
+    updateSubjectDraft(draftId, { busy: true });
     let worker: { recognize: (image: HTMLCanvasElement) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> } | undefined;
     try {
       const pages: string[] = [];
@@ -960,7 +990,9 @@ export default function App() {
         }
         pages.push((await worker.recognize(canvas)).data.text);
       }
-      setPdfPreview(pages.join("\n").split("\n").map((line) => line.trim()).filter(Boolean).join("\n"));
+      const preview = pages.join("\n").split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
+      updateSubjectDraft(draftId, { preview });
+      setReviewingDraftId(draftId);
       notify("Extraction is ready. Review and correct it before importing.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not extract this syllabus.");
@@ -972,38 +1004,7 @@ export default function App() {
           notify(error instanceof Error ? error.message : "Could not stop the PDF OCR worker.");
         }
       }
-      setPdfBusy(false);
-    }
-  }
-
-  async function importPdf() {
-    if (!semesterSubjects.some((subject) => subject.title === topicSubject) || !pdfPreview.trim()) {
-      notify("Choose a subject in the current semester and review the extracted text.");
-      return;
-    }
-    const extractedTopics = parseSyllabusText(pdfPreview)
-      .flatMap((unit) => unit.topics.map((title) => ({ title, unit: unit.title })))
-      .slice(0, 250);
-    if (!extractedTopics.length) {
-      notify("No topic-like lines were found.");
-      return;
-    }
-    try {
-      for (const [index, topic] of extractedTopics.entries()) {
-        await addItem({
-          type: "topic",
-          title: topic.title,
-          subject: topicSubject,
-          unit: topic.unit,
-          duration: 45,
-          done: false,
-          createdAt: Date.now() + index,
-        });
-      }
-      setPdfPreview("");
-      notify(`${extractedTopics.length} reviewed topic(s) imported.`);
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not import topics.");
+      updateSubjectDraft(draftId, { busy: false });
     }
   }
 
@@ -1076,7 +1077,8 @@ export default function App() {
   const examRangeTopicIds = examFromIndex >= 0 && examToIndex >= 0
     ? new Set(examSyllabusTopics.slice(Math.min(examFromIndex, examToIndex), Math.max(examFromIndex, examToIndex) + 1).map((topic) => topic.id))
     : new Set<string>();
-  const syllabusReview = parseSyllabusText(pdfPreview);
+  const reviewingDraft = subjectDrafts.find((draft) => draft.id === reviewingDraftId);
+  const syllabusReview = parseSyllabusText(reviewingDraft?.preview || "");
 
   return (
     <div className="app-shell">
@@ -1141,9 +1143,7 @@ export default function App() {
                 {!semesterSetupSaved && <p className="small-text">Save the semester count to continue adding subjects.</p>}
               </div>
             </Panel>
-            <Panel title={`Add a subject · ${semesterLabel}`}><form className="form-grid" onSubmit={saveSubject}><Field label="Subject name"><input value={subjectName} onChange={(event) => setSubjectName(event.target.value)} placeholder="e.g. Biology" disabled={!semesterSetupSaved} required /></Field><button className="primary align-end" disabled={!semesterSetupSaved}><Plus size={17} />Add subject</button></form></Panel>
             <Panel title="Add a syllabus topic"><form className="form-grid" onSubmit={saveTopic}><Field label="Topic name"><input value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} placeholder="e.g. Cell structure" required /></Field><Field label="Subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)} required><option value="">Select a subject</option>{semesterSubjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Unit"><input value={topicUnit} onChange={(event) => setTopicUnit(event.target.value)} placeholder="e.g. Unit 1" /></Field><Field label="Estimated study time (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><button className="primary align-end"><Plus size={17} />Add topic</button></form></Panel>
-            <Panel title={`Import syllabus · ${semesterLabel}`}><p className="small-text">Upload a PDF or image. Extraction and OCR are suggestions; review and edit the text and unit/topic outline before importing.</p><div className="form-grid"><Field label="Syllabus PDF or image"><input type="file" accept="application/pdf,.pdf,image/*" disabled={pdfBusy || !semesterSetupSaved} onChange={(event) => void extractSyllabus(event.target.files?.[0])} /></Field><Field label="Import into subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)} disabled={!semesterSetupSaved}><option value="">Select a subject</option>{semesterSubjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Review extracted text" wide><textarea value={pdfPreview} onChange={(event) => setPdfPreview(event.target.value)} placeholder={pdfBusy ? "Extracting text and running OCR…" : "Extraction preview appears here."} /></Field>{syllabusReview.length > 0 && <div className="syllabus-outline wide" aria-live="polite"><b>Unit and topic preview</b>{syllabusReview.map((unit, index) => <section key={`${unit.title}-${index}`}><strong>{unit.title}</strong><ul>{unit.topics.map((topic) => <li key={`${unit.title}-${topic}`}>{topic}</li>)}</ul></section>)}</div>}<button className="primary align-end" disabled={pdfBusy || !pdfPreview.trim() || !semesterSubjects.some((entry) => entry.title === topicSubject)} onClick={() => void importPdf()}>{pdfBusy ? "Processing…" : "Import reviewed topics"}</button></div></Panel>
             <Panel title={`Subjects and units · ${semesterLabel}`}>
               {semesterSubjects.map((entry) => {
                 const subjectTopics = topics.filter((topic) => topic.subject === entry.title);
@@ -1158,6 +1158,18 @@ export default function App() {
                 </section>;
               })}
               {!semesterSubjects.length && <Empty text={`No subjects in ${semesterLabel}. Add a subject to organize its syllabus.`} />}
+              <div className="subject-drafts">
+                {subjectDrafts.map((draft) => <div className="subject-draft" key={draft.id}>
+                  <input aria-label="Subject name" value={draft.name} onChange={(event) => updateSubjectDraft(draft.id, { name: event.target.value })} placeholder="Enter subject name" disabled={!semesterSetupSaved || draft.busy} />
+                  <label className="upload-syllabus">
+                    <Plus size={15} />{draft.busy ? "Extracting…" : "Upload PDF/image"}
+                    <input type="file" accept="application/pdf,.pdf,image/*" disabled={!semesterSetupSaved || draft.busy} onChange={(event) => { void extractSyllabus(draft.id, event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+                  </label>
+                  <button className="primary" disabled={!semesterSetupSaved || !draft.name.trim() || draft.busy} onClick={() => void saveSubjectDraft(draft, false)}>Add subject</button>
+                  <button className="icon-button" aria-label="Remove subject form" onClick={() => setSubjectDrafts((current) => current.filter((entry) => entry.id !== draft.id))}>×</button>
+                </div>)}
+                <button className="primary" disabled={!semesterSetupSaved} onClick={addSubjectDraft}><Plus size={17} />Add subject</button>
+              </div>
             </Panel>
           </>}
 
@@ -1195,6 +1207,18 @@ export default function App() {
         </div>
         <footer>StudyFlow · Your plans and progress belong to your account.</footer>
       </main>
+      {reviewingDraft && <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReviewingDraftId(null); }}>
+        <section className="syllabus-modal" role="dialog" aria-modal="true" aria-labelledby="syllabus-review-title">
+          <div className="panel-head"><h3 id="syllabus-review-title">Review syllabus · {reviewingDraft.name || "New subject"}</h3><button className="icon-button" aria-label="Close review" onClick={() => setReviewingDraftId(null)}>×</button></div>
+          <p className="small-text">Edit the extracted text below. The unit and topic outline updates as you edit.</p>
+          <label className="field">Extracted text<textarea value={reviewingDraft.preview} onChange={(event) => updateSubjectDraft(reviewingDraft.id, { preview: event.target.value })} autoFocus /></label>
+          {syllabusReview.length > 0 && <div className="syllabus-outline" aria-live="polite"><b>Unit and topic preview</b>{syllabusReview.map((unit, index) => <section key={`${unit.title}-${index}`}><strong>{unit.title}</strong><ul>{unit.topics.map((topic) => <li key={`${unit.title}-${topic}`}>{topic}</li>)}</ul></section>)}</div>}
+          <div className="syllabus-modal-actions">
+            <button className="text-button" onClick={() => setReviewingDraftId(null)}>Close</button>
+            <button className="primary" disabled={!reviewingDraft.name.trim() || !reviewingDraft.preview.trim()} onClick={() => void saveSubjectDraft(reviewingDraft, true)}>Import reviewed syllabus</button>
+          </div>
+        </section>
+      </div>}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
