@@ -8,14 +8,14 @@ StudyFlow is a responsive React + TypeScript study planner that can be installed
 - Optional Firebase email/password authentication when the publisher configures Firebase.
 - Per-user Firestore data under `users/{uid}`, protected by the included Firestore rules.
 - Local offline mode using browser localStorage when Firebase is not configured. Local data stays in that browser profile on that device and is not account-protected or synced to other devices.
-- Manual syllabus topic entry with estimated study time.
-- PDF syllabus text extraction and OCR for scanned pages, with editable preview before importing.
-- Daily learning log with notes and estimated duration.
-- Study and revision task creation, completion tracking and timetable view.
-- Basic auto-planning: balances topics across subjects in rotation and fits their estimated durations into the chosen time window.
-- Daily pending list with carry-forward to the next day.
-- Examination calendar with add, edit and delete.
-- Basic progress analytics.
+- Subject management by semester, syllabus units/topics, estimated durations, topic completion, and subject/unit progress.
+- PDF syllabus text extraction with unit/chapter heading suggestions and OCR for scanned pages; import stays behind an editable review.
+- Daily learning log with topic association, notes, date, and estimated duration; learning history stays separate from syllabus and revision completion.
+- Study and revision task creation, editing/rescheduling, completion tracking, original-date history, and daily pending/carry-forward views.
+- Auto-planning balances topics across subjects, respects estimated durations and five-minute breaks, avoids existing study/revision sessions, and reports topics that do not fit.
+- Daily pending list with carry-forward and retained original scheduled-date history.
+- Examination calendar with add, edit and delete, selectable topic links, countdowns, and completed/pending preparation portions.
+- Study-time, subject/unit, learning, revision, and task analytics based on saved records.
 - Opt-in browser reminders while the app is open.
 - PWA manifest and generated service worker for installation and static-asset offline caching.
 
@@ -46,6 +46,7 @@ To run cloud mode locally, add the six Firebase web configuration values to `.en
 ## Checks and build
 
 ```sh
+npm test
 npm run typecheck
 npm run build
 npm run preview
@@ -53,8 +54,8 @@ npm run preview
 
 ## Known limitations
 
-- The PDF importer extracts text and suggests lines as topics; it does not reliably infer a full syllabus hierarchy or semantic topic structure.
-- Auto-planning uses round-robin subject balancing and topic duration. It is not an advanced optimizer and does not yet account for breaks, priorities, exam proximity or manually reserved time slots.
-- Browser reminders run only while the app is open and permission is granted; they are not guaranteed background push notifications.
+- PDF structure detection is heuristic (unit/chapter/module headings); review the extracted text and correct it before import.
+- The planner uses round-robin subject balancing and a five-minute break. It does not optimize priority or exam proximity.
 - Local mode is single-device only. Cross-device account sync requires the publisher's shared Firebase configuration.
-- End-to-end browser testing and multi-account Firestore security testing are still required before a public cloud-account launch.
+- Browser notifications run only while the app is open; background push delivery and a native Android package are not configured.
+- Shared Firebase configuration, published Firestore rules, hosting credentials, deployed-site verification, and multi-account security testing remain external launch requirements.

@@ -1,0 +1,178 @@
+.field input,
+.field select,
+.field textarea,
+.compact-field input,
+.checklist input {
+  box-sizing: border-box;
+}
+
+.field select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #e1e6ee;
+  border-radius: 9px;
+  color: #26334a;
+  background: #fff;
+  font: inherit;
+}
+
+.exam-topic {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.exam-topic-done {
+  white-space: nowrap;
+}
+
+.field select:focus-visible,
+.compact-field input:focus-visible,
+.checklist input:focus-visible,
+button:focus-visible {
+  outline: 3px solid #70b5a7;
+  outline-offset: 2px;
+}
+
+.subject-block {
+  padding: 13px 0;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.subject-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.subject-heading > div {
+  flex: 1;
+}
+
+.subject-heading b,
+.subject-heading small {
+  display: block;
+}
+
+.subject-heading small {
+  margin-top: 4px;
+  color: #8994a6;
+  font-size: 11px;
+}
+
+.progress-row {
+  margin: 12px 0;
+}
+
+.progress-row .progress-head {
+  margin-bottom: 7px;
+  font-size: 11px;
+}
+
+.progress-row .progress {
+  height: 7px;
+}
+
+.checklist {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid #e9edf3;
+  border-radius: 10px;
+}
+
+.checklist label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #536078;
+  font-size: 12px;
+}
+
+.checklist input {
+  accent-color: #1c695f;
+}
+
+.exam-card {
+  padding: 8px 0;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.exam-details {
+  flex: 1;
+}
+
+.exam-progress {
+  padding: 8px 4px 4px 55px;
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(100px, 2fr) 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  color: #536078;
+  font-size: 12px;
+}
+
+.chart-row b {
+  text-align: right;
+  color: #28786b;
+}
+
+.compact-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: #8994a6;
+  font-size: 10px;
+}
+
+.compact-field input {
+  width: 122px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid #e1e6ee;
+  border-radius: 7px;
+  color: #536078;
+  font: inherit;
+}
+
+.schedule-row.done b {
+  color: #9ba5b4;
+  text-decoration: line-through;
+}
+
+@media (max-width: 760px) {
+  .schedule-row {
+    flex-wrap: wrap;
+  }
+
+  .schedule-row > div {
+    flex-basis: calc(100% - 86px);
+  }
+
+  .compact-field {
+    flex: 1;
+  }
+
+  .compact-field input {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .exam-progress {
+    padding-left: 0;
+  }
+
+  .chart-row {
+    grid-template-columns: minmax(75px, 1fr) minmax(70px, 2fr) 56px;
+    gap: 8px;
+    font-size: 10px;
+  }
+}

@@ -1,109 +1,1046 @@
 import { useEffect, useMemo, useState } from "react";
-import { createUserWithEmailAndPassword, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, User } from "firebase/auth";
-import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, updateDoc } from "firebase/firestore";
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  type User,
+} from "firebase/auth";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+import {
+  BookOpen,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  GraduationCap,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Plus,
+  Repeat2,
+  Settings,
+  Target,
+  Trash2,
+  X,
+} from "lucide-react";
 import { auth, configured, db } from "./firebase";
-import { BookOpen, CalendarDays, CheckCircle2, Clock3, GraduationCap, LayoutDashboard, LogOut, Menu, Plus, Repeat2, Settings, Target, Trash2, X } from "lucide-react";
-type Item={id:string;type:string;title:string;subject?:string;date?:string;duration?:number;done?:boolean;notes?:string;createdAt?:number;startTime?:string;sourceTopicId?:string};
-type Exam={id:string;title:string;subject:string;date:string};
-const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
-const addDays=(value:string,n:number)=>{const d=new Date(value+"T12:00:00");d.setDate(d.getDate()+n);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
-const sections=[["Overview",LayoutDashboard],["Syllabus",BookOpen],["Learning log",GraduationCap],["Timetable",CalendarDays],["Revisions",Repeat2],["Pending",Clock3],["Exams",Target],["Analytics",Clock3]] as const;
-export default function App(){
- const [user,setUser]=useState<User|null>(null),[authMode,setAuthMode]=useState<"login"|"signup">("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[authError,setAuthError]=useState(""),[page,setPage]=useState("Overview"),[items,setItems]=useState<Item[]>([]),[exams,setExams]=useState<Exam[]>([]),[busy,setBusy]=useState(false),[mobileOpen,setMobileOpen]=useState(false),[toast,setToast]=useState("");
- const [title,setTitle]=useState(""),[subject,setSubject]=useState(""),[date,setDate]=useState(today()),[duration,setDuration]=useState(45),[notes,setNotes]=useState(""),[start,setStart]=useState("18:00"),[available,setAvailable]=useState(180),[examDate,setExamDate]=useState(""),[examTitle,setExamTitle]=useState("");
- const [pdfPreview,setPdfPreview]=useState(""),[pdfBusy,setPdfBusy]=useState(false),[generating,setGenerating]=useState(false);
- useEffect(()=>{if(!auth)return;return onAuthStateChanged(auth,setUser)},[]);
- useEffect(()=>{if(!user){setItems([]);setExams([]);return}if(user.uid==="local-device")return;if(!db){setItems([]);setExams([]);return}const unsub=onSnapshot(query(collection(db,"users",user.uid,"items"),orderBy("createdAt","desc")),s=>setItems(s.docs.map(d=>({id:d.id,...d.data()} as Item))));const unsub2=onSnapshot(collection(db,"users",user.uid,"exams"),s=>setExams(s.docs.map(d=>({id:d.id,...d.data()} as Exam))));return()=>{unsub();unsub2()}},[user]);
- useEffect(()=>{if(user?.uid==="local-device"){localStorage.setItem("studyflow-local-items",JSON.stringify(items));localStorage.setItem("studyflow-local-exams",JSON.stringify(exams))}},[user,items,exams]);
- useEffect(()=>{
-  if(!user||typeof Notification==="undefined"||Notification.permission!=="granted")return;
-  const check=()=>{const now=Date.now();items.filter(i=>!i.done&&i.date&&i.startTime&&(i.type==="study"||i.type==="revision")).forEach(i=>{
-   const when=new Date(i.date+"T"+i.startTime+":00").getTime();const key="studyflow-notified-"+user.uid+"-"+i.id;
-   if(when<=now&&when>now-120000&&!localStorage.getItem(key)){new Notification(i.type==="revision"?"Revision reminder":"Study session",{body:i.title+" · "+(i.subject||"StudyFlow")});localStorage.setItem(key,"1")}
-  })};
-  check();const timer=window.setInterval(check,30000);return()=>window.clearInterval(timer);
- },[user,items]);
- const notify=(s:string)=>{setToast(s);setTimeout(()=>setToast(""),2600)};
- async function authenticate(e:React.FormEvent){e.preventDefault();setAuthError("");if(!auth){setAuthError("Cloud sign-in is not configured. The publisher must connect the shared Firebase project first.");return}setBusy(true);try{if(authMode==="signup")await createUserWithEmailAndPassword(auth,email,password);else await signInWithEmailAndPassword(auth,email,password)}catch(err){setAuthError(err instanceof Error?err.message:"Could not sign in")}finally{setBusy(false)}}
- async function saveItem(type:string){if(!user||!title.trim())return;const data={type,title:title.trim(),subject:subject.trim(),date,duration:Number(duration),notes,startTime:(type==="study"||type==="revision")?start:"",done:false,createdAt:Date.now()};if(user.uid==="local-device"){setItems(prev=>[{id:crypto.randomUUID(),...data},...prev]);}else{if(!db)return;await addDoc(collection(db,"users",user.uid,"items"),data)}setTitle("");setNotes("");notify(user.uid==="local-device"?"Saved on this device":"Saved to your account")}
- async function readSyllabusPdf(file?:File){
-  if(!file)return;
-  if(file.type!=="application/pdf"){notify("Please choose a PDF file.");return}
-  setPdfBusy(true);setPdfPreview("");
-  try{
-   const pdfjsLib=await import("pdfjs-dist");
-   const pdfWorkerUrl=(await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
-   pdfjsLib.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
-   const bytes=await file.arrayBuffer();
-   const pdf=await pdfjsLib.getDocument({data:bytes}).promise;
-   const pages:string[]=[];let worker:any=null;
-   for(let n=1;n<=pdf.numPages;n++){
-    const page=await pdf.getPage(n);const textContent=await page.getTextContent();
-    let text=textContent.items.map((v:any)=>"str" in v?v.str:"").join(" ").trim();
-    if(text.length<25){
-     if(!worker){const {createWorker}=await import("tesseract.js");worker=await createWorker("eng");}
-     const viewport=page.getViewport({scale:1.6});const canvas=document.createElement("canvas");
-     canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
-     const context=canvas.getContext("2d");if(context){await page.render({canvasContext:context,viewport}).promise;const result=await worker.recognize(canvas);text=result.data.text}
+import { createStudyPlan, getUnplannedTopics } from "./planner";
+
+type ItemType = "subject" | "topic" | "study" | "learning" | "revision";
+type StudyItem = {
+  id: string;
+  type: ItemType;
+  title: string;
+  subject?: string;
+  semester?: string;
+  unit?: string;
+  topicId?: string;
+  sourceTopicId?: string;
+  date?: string;
+  duration?: number;
+  done?: boolean;
+  notes?: string;
+  startTime?: string;
+  createdAt?: number;
+  originalDate?: string;
+  previousDates?: string[];
+};
+type Exam = {
+  id: string;
+  title: string;
+  subject: string;
+  date: string;
+  topicIds: string[];
+  preparedTopicIds?: string[];
+};
+type SessionUser = User | { uid: "local-device"; email: string };
+type NewItem = Omit<StudyItem, "id">;
+
+const today = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+const addDays = (value: string, count: number) => {
+  const date = new Date(`${value}T12:00:00`);
+  date.setDate(date.getDate() + count);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+const isValidDate = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+};
+const sections = [
+  ["Overview", LayoutDashboard],
+  ["Subjects", BookOpen],
+  ["Learning log", GraduationCap],
+  ["Timetable", CalendarDays],
+  ["Revisions", Repeat2],
+  ["Pending", Clock3],
+  ["Exams", Target],
+  ["Analytics", Clock3],
+] as const;
+const localItemsKey = "studyflow-local-items";
+const localExamsKey = "studyflow-local-exams";
+
+export default function App() {
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [authReady, setAuthReady] = useState(!auth);
+  const user: SessionUser | null = offline
+    ? { uid: "local-device", email: "Local device" }
+    : cloudUser;
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [page, setPage] = useState("Overview");
+  const [items, setItems] = useState<StudyItem[]>([]);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [toast, setToast] = useState("");
+
+  const [subjectName, setSubjectName] = useState("");
+  const [semester, setSemester] = useState("");
+  const [topicTitle, setTopicTitle] = useState("");
+  const [topicSubject, setTopicSubject] = useState("");
+  const [topicUnit, setTopicUnit] = useState("");
+  const [duration, setDuration] = useState(45);
+  const [selectedTopic, setSelectedTopic] = useState("");
+  const [date, setDate] = useState(today());
+  const [startTime, setStartTime] = useState("18:00");
+  const [availableMinutes, setAvailableMinutes] = useState(180);
+  const [notes, setNotes] = useState("");
+  const [examTitle, setExamTitle] = useState("");
+  const [examSubject, setExamSubject] = useState("");
+  const [examDate, setExamDate] = useState("");
+  const [examTopicIds, setExamTopicIds] = useState<string[]>([]);
+  const [pendingDate, setPendingDate] = useState(today());
+  const [pdfPreview, setPdfPreview] = useState("");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [generating, setGenerating] = useState(false);
+
+  const notify = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 3000);
+  };
+
+  useEffect(() => {
+    if (!auth) return;
+    return onAuthStateChanged(auth, (nextUser) => {
+      setCloudUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) setOffline(false);
+      if (nextUser && db) {
+        const profile = doc(db, "users", nextUser.uid, "profiles", "main");
+        void getDoc(profile)
+          .then((snapshot) => {
+            if (!snapshot.exists()) {
+              return setDoc(profile, {
+                email: nextUser.email || "",
+                createdAt: Date.now(),
+              });
+            }
+          })
+          .catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not load your profile."));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    setSelectedTopic("");
+    setTopicTitle("");
+    setTopicSubject("");
+    setTopicUnit("");
+    setSubjectName("");
+    setSemester("");
+    setNotes("");
+    setExamTitle("");
+    setExamSubject("");
+    setExamDate("");
+    setExamTopicIds([]);
+    setPdfPreview("");
+    if (!user) {
+      setItems([]);
+      setExams([]);
+      setLoadedOwner(null);
+      return;
     }
-    pages.push(text);
-   }
-   if(worker)await worker.terminate();
-   setPdfPreview(pages.join("\n").split("\n").map(x=>x.trim()).filter(Boolean).join("\n"));
-   notify("PDF extraction ready. Review before importing.");
-  }catch(e){notify(e instanceof Error?e.message:"Could not read this PDF")}finally{setPdfBusy(false)}
- }
- async function importPdfTopics(){
-  if(!user||!subject.trim()||!pdfPreview.trim()){notify("Enter a subject and review the extracted text first.");return}
-  const lines=pdfPreview.split("\n").map(x=>x.replace(/^[-•*\d.)\s]+/,"").trim()).filter(x=>x.length>2&&x.length<180);
-  const unique=[...new Set(lines)].slice(0,250);
-  if(!unique.length){notify("No topic-like lines were found.");return}
-  for(const line of unique){const data={type:"topic",title:line,subject:subject.trim(),date:today(),duration:45,done:false,createdAt:Date.now()};if(user.uid==="local-device")setItems(prev=>[{id:crypto.randomUUID(),...data},...prev]);else if(db)await addDoc(collection(db,"users",user.uid,"items"),data)}
-  setPdfPreview("");notify(`Imported ${unique.length} reviewed syllabus lines`);
- }
- async function generateStudyPlan(){
-  if(!user){notify("Sign in or continue offline first.");return}
-  const already=new Set(items.filter(i=>i.type==="study"&&i.sourceTopicId).map(i=>i.sourceTopicId));
-  const topics=items.filter(i=>i.type==="topic"&&!i.done&&!already.has(i.id));
-  if(!topics.length){notify("No unplanned syllabus topics found.");return}
-  const groups=new Map<string,Item[]>();
-  for(const topic of topics){const key=topic.subject||"Other";if(!groups.has(key))groups.set(key,[]);groups.get(key)!.push(topic)}
-  const queues=[...groups.values()];const balanced:Item[]=[];
-  while(queues.some(q=>q.length)){for(const q of queues){const next=q.shift();if(next)balanced.push(next)}}
-  const [hh,mm]=start.split(":").map(Number);let cursor=hh*60+mm;const selected:any[]=[];
-  for(const topic of balanced){const mins=Math.max(5,Math.min(240,Number(topic.duration)||45));if(cursor+mins>hh*60+mm+available)continue;
-   selected.push({type:"study",title:topic.title,subject:topic.subject||"",date,duration:mins,notes:"Auto-planned from syllabus",startTime:String(Math.floor(cursor/60)%24).padStart(2,"0")+":"+String(cursor%60).padStart(2,"0"),sourceTopicId:topic.id,done:false,createdAt:Date.now()+selected.length});
-   cursor+=mins+5;
+    setItems([]);
+    setExams([]);
+    setLoadedOwner(null);
+    if (user.uid === "local-device") {
+      try {
+        const savedItems: unknown = JSON.parse(localStorage.getItem(localItemsKey) || "[]");
+        const savedExams: unknown = JSON.parse(localStorage.getItem(localExamsKey) || "[]");
+        if (!Array.isArray(savedItems) || !Array.isArray(savedExams)) throw new Error("Invalid local data.");
+        setItems(savedItems as StudyItem[]);
+        setExams(savedExams as Exam[]);
+      } catch {
+        setItems([]);
+        setExams([]);
+        notify("Saved local data could not be read. Starting with an empty workspace.");
+      }
+      setLoadedOwner(user.uid);
+      return;
+    }
+    if (!db) {
+      setItems([]);
+      setExams([]);
+      setLoadedOwner(user.uid);
+      notify("Cloud storage is not configured.");
+      return;
+    }
+    let active = true;
+    let itemsReady = false;
+    let examsReady = false;
+    const markReady = () => {
+      if (active && itemsReady && examsReady) setLoadedOwner(user.uid);
+    };
+    const userItems = collection(db, "users", user.uid, "items");
+    const userExams = collection(db, "users", user.uid, "exams");
+    const unsubscribeItems = onSnapshot(
+      userItems,
+      (snapshot) => {
+        setItems(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }) as StudyItem));
+        itemsReady = true;
+        markReady();
+      },
+      (error) => {
+        setItems([]);
+        itemsReady = true;
+        markReady();
+        notify(`Could not load study records: ${error.message}`);
+      },
+    );
+    const unsubscribeExams = onSnapshot(
+      userExams,
+      (snapshot) => {
+        setExams(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }) as Exam));
+        examsReady = true;
+        markReady();
+      },
+      (error) => {
+        setExams([]);
+        examsReady = true;
+        markReady();
+        notify(`Could not load examinations: ${error.message}`);
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribeItems();
+      unsubscribeExams();
+    };
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (user?.uid !== "local-device") return;
+    try {
+      localStorage.setItem(localItemsKey, JSON.stringify(items));
+      localStorage.setItem(localExamsKey, JSON.stringify(exams));
+    } catch (error) {
+      notify(error instanceof Error ? `Could not persist offline data: ${error.message}` : "Could not persist offline data.");
+    }
+  }, [user?.uid, items, exams]);
+
+  useEffect(() => {
+    if (!user || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const checkReminders = () => {
+      const now = Date.now();
+      items
+        .filter((item) => !item.done && item.date && item.startTime && ["study", "revision"].includes(item.type))
+        .forEach((item) => {
+          const reminderAt = new Date(`${item.date}T${item.startTime}:00`).getTime();
+          const key = `studyflow-notified-${user.uid}-${item.id}`;
+          if (reminderAt <= now && reminderAt > now - 120_000 && !localStorage.getItem(key)) {
+            new Notification(item.type === "revision" ? "Revision reminder" : "Study session", {
+              body: `${item.title} · ${item.subject || "StudyFlow"}`,
+              tag: key,
+            });
+            localStorage.setItem(key, "1");
+          }
+        });
+    };
+    checkReminders();
+    const timer = window.setInterval(checkReminders, 30_000);
+    return () => window.clearInterval(timer);
+  }, [user?.uid, items]);
+
+  const subjects = useMemo(() => {
+    const named = new Map<string, StudyItem>();
+    items
+      .filter((item) => item.type === "subject")
+      .forEach((item) => named.set(item.title.toLocaleLowerCase(), item));
+    items
+      .filter((item) => item.subject?.trim())
+      .forEach((item) => {
+        const key = item.subject!.trim().toLocaleLowerCase();
+        if (!named.has(key)) named.set(key, { id: `legacy-${key}`, type: "subject", title: item.subject! });
+      });
+    return [...named.values()].sort((a, b) => a.title.localeCompare(b.title));
+  }, [items]);
+  const topics = items.filter((item) => item.type === "topic");
+  const studyTasks = items.filter((item) => ["study", "revision"].includes(item.type));
+  const completedTasks = studyTasks.filter((item) => item.done);
+  const upcomingExams = [...exams].filter((exam) => exam.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
+  const allExams = [...exams].sort((a, b) => a.date.localeCompare(b.date));
+  const upcomingRevisions = items
+    .filter((item) => item.type === "revision" && !item.done && item.date && item.date >= today())
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""))
+    .slice(0, 4);
+  const recentLearning = items
+    .filter((item) => item.type === "learning")
+    .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+    .slice(0, 4);
+  const todaysTasks = items.filter((item) => item.date === today() && ["study", "revision", "learning"].includes(item.type));
+  const scheduled = useMemo(
+    () =>
+      studyTasks
+        .filter((item) => item.date === date)
+        .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || "")),
+    [items, date],
+  );
+  const topicMap = useMemo(() => new Map(topics.map((topic) => [topic.id, topic])), [topics]);
+
+  async function authenticate(event: React.FormEvent) {
+    event.preventDefault();
+    setAuthError("");
+    if (!auth) {
+      setAuthError("Cloud sign-in is unavailable until the publisher configures the shared Firebase project.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (authMode === "signup") await createUserWithEmailAndPassword(auth, email, password);
+      else await signInWithEmailAndPassword(auth, email, password);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not authenticate.");
+    } finally {
+      setBusy(false);
+    }
   }
-  if(!selected.length){notify("The available time is too short for any remaining topic.");return}
-  setGenerating(true);
-  try{if(user.uid==="local-device"){setItems(prev=>[...selected.map(x=>({id:crypto.randomUUID(),...x})),...prev])}else if(db){for(const entry of selected)await addDoc(collection(db,"users",user.uid,"items"),entry)}else{notify("Cloud storage is not configured.");return}
-   notify("Created "+selected.length+" study sessions across "+groups.size+" subjects.");
-  }catch(e){notify(e instanceof Error?e.message:"Could not generate the plan")}finally{setGenerating(false)}
- }
- async function change(id:string,patch:Partial<Item>){if(!user)return;if(user.uid==="local-device"){setItems(prev=>prev.map(i=>i.id===id?{...i,...patch}:i));return}if(!db)return;await updateDoc(doc(db,"users",user.uid,"items",id),patch)}
- async function remove(id:string){if(!user)return;if(user.uid==="local-device")setItems(prev=>prev.filter(i=>i.id!==id));else if(db)await deleteDoc(doc(db,"users",user.uid,"items",id));notify("Deleted")}
- async function carryForward(id:string,from:string){await change(id,{date:addDays(from,1)});notify("Moved to the next day")}
- async function addExam(){if(!user||!examTitle.trim()||!examDate)return;const exam={title:examTitle,subject,date:examDate};if(user.uid==="local-device")setExams(prev=>[{id:crypto.randomUUID(),...exam},...prev]);else{if(!db)return;await addDoc(collection(db,"users",user.uid,"exams"),exam)}setExamTitle("");setExamDate("");notify("Exam added")}
- async function editExam(e:Exam){if(!user)return;const nextTitle=window.prompt("Examination name",e.title);if(nextTitle===null)return;const nextSubject=window.prompt("Subject",e.subject||"");if(nextSubject===null)return;const nextDate=window.prompt("Exam date (YYYY-MM-DD)",e.date);if(nextDate===null)return;if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(nextDate)){notify("Enter the date as YYYY-MM-DD");return}const patch={title:nextTitle.trim(),subject:nextSubject.trim(),date:nextDate};if(user.uid==="local-device")setExams(prev=>prev.map(x=>x.id===e.id?{...x,...patch}:x));else if(db)await updateDoc(doc(db,"users",user.uid,"exams",e.id),patch);notify("Exam updated")}
- async function deleteExam(id:string){if(!user||!window.confirm("Delete this examination?"))return;if(user.uid==="local-device")setExams(prev=>prev.filter(x=>x.id!==id));else if(db)await deleteDoc(doc(db,"users",user.uid,"exams",id));notify("Examination deleted")}
- const pending=items.filter(i=>!i.done),completed=items.filter(i=>i.done),todayItems=items.filter(i=>i.date===today()),upcoming=[...exams].sort((a,b)=>a.date.localeCompare(b.date));
- const subjects=[...new Set(items.map(i=>i.subject).filter(Boolean))];
- const scheduled=useMemo(()=>{let mins=0;return items.filter(i=>i.date===date&&!i.done&&(i.type==="study"||i.type==="revision")).sort((a,b)=>(a.startTime||"").localeCompare(b.startTime||"")).map(i=>{const sm=Number(start.slice(0,2))*60+Number(start.slice(3));const fallback=sm+mins;mins+=Number(i.duration||45);const slot=i.startTime||String(Math.floor(fallback/60)%24).padStart(2,"0")+":"+String(fallback%60).padStart(2,"0");const end=Number(slot.slice(0,2))*60+Number(slot.slice(3))+Number(i.duration||45);return {...i,slot:end<=sm+available?slot:"Beyond available time"}})},[items,date,start,available]);
- if(!user)return <div className="auth-shell"><div className="auth-card"><div className="brand-mark">S</div><p className="eyebrow">YOUR PERSONAL STUDY SPACE</p><h1>StudyFlow</h1><p className="muted">Make every study session count.</p><form onSubmit={authenticate}><label>Email address</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters" minLength={6} required/><button className="primary full" disabled={busy}>{busy?"Please wait…":authMode==="login"?"Sign in":"Create account"}</button></form>{authError&&<p className="error">{authError}</p>}<div className="auth-switch">{authMode==="login"?"New to StudyFlow?":"Already have an account?"} <button onClick={()=>setAuthMode(authMode==="login"?"signup":"login")}>{authMode==="login"?"Create account":"Sign in"}</button></div><button className="text-button" style={{marginTop:16}} onClick={()=>{try{setItems(JSON.parse(localStorage.getItem("studyflow-local-items")||"[]"));setExams(JSON.parse(localStorage.getItem("studyflow-local-exams")||"[]"))}catch{setItems([]);setExams([])}setUser({uid:"local-device",email:"Local device"} as User);setPage("Overview")}}>Continue on this device (offline mode)</button><p className="muted small-text">Offline mode saves data only in this browser on this device. It does not sync to another device.</p>{auth&&<button className="text-button" onClick={async()=>{const activeAuth=auth;if(!email){setAuthError("Enter your email first.");return}if(!activeAuth){setAuthError("Cloud sign-in is not configured.");return}await sendPasswordResetEmail(activeAuth,email).then(()=>notify("Password reset email sent")).catch(()=>setAuthError("Could not send reset email"))}}>Forgot password?</button>}{!configured&&<div className="setup-note">Cloud account setup is pending. Firebase configuration is required before sign-in and cross-device sync can work.</div>}</div></div>;
- return <div className="app-shell"><aside className={mobileOpen?"sidebar open":"sidebar"}><div className="brand"><div className="brand-mark small">S</div><span>StudyFlow</span><button className="icon-button close-mobile" onClick={()=>setMobileOpen(false)}><X size={18}/></button></div><div className="profile"><div className="avatar">{(user.email||"S")[0].toUpperCase()}</div><div><b>{user.email?.split("@")[0]}</b><small>My study space</small></div></div><nav>{sections.map(([name,Icon])=><button key={name} className={page===name?"nav-item active":"nav-item"} onClick={()=>{setPage(name);setMobileOpen(false)}}><Icon size={18}/>{name}</button>)}</nav><div className="sidebar-bottom"><button className="nav-item" onClick={async()=>{if(typeof Notification==="undefined"){notify("Notifications are not supported in this browser.");return}const p=await Notification.requestPermission();notify(p==="granted"?"Study reminders enabled while StudyFlow is open.":"Notification permission was not granted.")}}><Settings size={18}/>Enable reminders</button><button className="nav-item" onClick={()=>user.uid==="local-device"?setUser(null):auth&&signOut(auth)}><LogOut size={18}/>Sign out</button><small>StudyFlow · Stay consistent</small></div></aside><main className="main"><header className="topbar"><button className="icon-button menu-button" onClick={()=>setMobileOpen(true)}><Menu/></button><div><span className="eyebrow">STUDY SPACE</span><h2>{page}</h2></div><div className="top-date">{new Date().toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}</div></header><div className="content">
- {page==="Overview"&&<><section className="welcome"><div><p className="eyebrow light">A LITTLE PROGRESS EVERY DAY</p><h1>Welcome back!</h1><p>Your next step is the one that matters.</p></div><div className="welcome-icon"><GraduationCap size={54}/></div></section><div className="stats"><Stat icon={CheckCircle2} label="Completed tasks" value={completed.length}/><Stat icon={Clock3} label="Pending tasks" value={pending.length}/><Stat icon={CalendarDays} label="Today's plan" value={todayItems.length}/><Stat icon={Target} label="Upcoming exams" value={upcoming.length}/></div><div className="grid-two"><Panel title="Today's focus" action={()=>setPage("Timetable")} actionText="View plan">{todayItems.length?todayItems.map(i=><Task key={i.id} item={i} change={change} remove={remove}/>):<Empty text="Your day is open. Add a study task to get started."/>}</Panel><Panel title="Upcoming examinations" action={()=>setPage("Exams")} actionText="Manage">{upcoming.slice(0,4).map(e=><div className="exam-row" key={e.id}><div className="date-box"><b>{new Date(e.date+"T00:00:00").getDate()}</b><small>{new Date(e.date+"T00:00:00").toLocaleDateString(undefined,{month:"short"})}</small></div><div><b>{e.title}</b><small>{e.subject||"General"} · {Math.ceil((new Date(e.date).getTime()-new Date(today()).getTime())/86400000)} days left</small></div></div>)}{!upcoming.length&&<Empty text="Add your next exam date here."/>}</Panel></div></>}
- {page==="Syllabus"&&<><Panel title="Add a syllabus topic"><div className="form-grid"><Field label="Topic name"><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Cell biology"/></Field><Field label="Subject"><input value={subject} onChange={e=>setSubject(e.target.value)} placeholder="e.g. Biology"/></Field><Field label="Estimated study time (minutes)"><input type="number" min="5" value={duration} onChange={e=>setDuration(+e.target.value)}/></Field><button className="primary align-end" onClick={()=>saveItem("topic")}><Plus size={17}/> Add topic</button></div></Panel><Panel title="Import syllabus PDF"><p className="muted small-text">Upload a PDF to extract selectable text. Scanned pages are processed with OCR. Review and correct the extraction before importing.</p><div className="form-grid"><Field label="PDF file"><input type="file" accept="application/pdf,.pdf" disabled={pdfBusy} onChange={e=>readSyllabusPdf(e.target.files?.[0])}/></Field><Field label="Subject for imported topics"><input value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Choose or enter subject"/></Field><Field label="Review extracted units and topics" wide><textarea value={pdfPreview} onChange={e=>setPdfPreview(e.target.value)} placeholder={pdfBusy?"Extracting PDF text and running OCR…":"Extracted text will appear here for correction."}/></Field><button className="primary align-end" disabled={pdfBusy||!pdfPreview.trim()} onClick={importPdfTopics}>{pdfBusy?"Processing PDF…":"Import reviewed topics"}</button></div></Panel><Panel title="Your topics">{items.filter(i=>i.type==="topic").map(i=><Task key={i.id} item={i} change={change} remove={remove}/>)}{!items.some(i=>i.type==="topic")&&<Empty text="Topics you add will appear here."/>}</Panel></>}
- {page==="Learning log"&&<><Panel title="Record what you learned"><div className="form-grid"><Field label="Topic / concept"><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="What did you learn today?"/></Field><Field label="Subject"><input value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Subject"/></Field><Field label="Date"><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field><Field label="Study time (minutes)"><input type="number" value={duration} min="5" onChange={e=>setDuration(+e.target.value)}/></Field><Field label="Notes" wide><textarea value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Key points, questions, and things to revisit…"/></Field><button className="primary align-end" onClick={()=>saveItem("learning")}>Save learning log</button></div></Panel><Panel title="Learning history">{items.filter(i=>i.type==="learning").map(i=><Task key={i.id} item={i} change={change} remove={remove}/>)}</Panel></>}
- {page==="Timetable"&&<><Panel title="Build your study plan"><div className="form-grid"><Field label="Task / topic"><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="What needs studying?"/></Field><Field label="Subject"><input value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Subject"/></Field><Field label="Study date"><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field><Field label="Duration (minutes)"><input type="number" min="5" value={duration} onChange={e=>setDuration(+e.target.value)}/></Field><Field label="Start time"><input type="time" value={start} onChange={e=>setStart(e.target.value)}/></Field><Field label="Available minutes"><input type="number" min="15" value={available} onChange={e=>setAvailable(+e.target.value)}/></Field><button className="primary align-end" onClick={()=>saveItem("study")}>Add to timetable</button><button className="primary align-end" disabled={generating} onClick={generateStudyPlan}>{generating?"Generating…":"Auto-plan syllabus topics"}</button></div><p className="muted small-text">Auto-planning balances subjects in rotation, uses each topic’s estimated time, and fits sessions into your available study window.</p></Panel><Panel title="Generated schedule"><p className="muted small-text">Tasks are placed consecutively from your chosen start time. Adjust durations or start time to fit your day.</p>{scheduled.map(i=><div className="schedule-row" key={i.id}><span className="time-pill">{i.slot}</span><div><b>{i.title}</b><small>{i.subject} · {i.duration} min</small></div><button className="icon-button" onClick={()=>remove(i.id)}><Trash2 size={16}/></button></div>)}{!scheduled.length&&<Empty text="Add study tasks to generate your schedule."/>}{scheduled.some(i=>i.slot==="Beyond available time")&&<p className="error">Your planned tasks exceed the available study time. Increase your time or shorten/remove tasks.</p>}</Panel></>}
- {page==="Revisions"&&<><Panel title="Schedule a revision"><div className="form-grid"><Field label="Topic to revise"><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Topic name"/></Field><Field label="Subject"><input value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Subject"/></Field><Field label="Revision date"><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field><Field label="Duration (minutes)"><input type="number" value={duration} onChange={e=>setDuration(+e.target.value)}/></Field><button className="primary align-end" onClick={()=>saveItem("revision")}>Schedule revision</button></div></Panel><Panel title="Revision tracker">{items.filter(i=>i.type==="revision").map(i=><Task key={i.id} item={i} change={change} remove={remove}/>)}</Panel></>}
- {page==="Pending"&&<><Panel title="Daily pending tasks"><div className="form-grid"><Field label="Choose day"><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field></div><p className="muted small-text">Incomplete study, learning and revision tasks for the selected day. Move unfinished work forward without losing its record.</p>{items.filter(i=>i.date===date&&!i.done&&["study","revision","learning"].includes(i.type)).map(i=><div className="task-row" key={i.id}><div className="task-main"><b>{i.title}</b><small>{[i.subject,i.type,i.duration?i.duration+" min":""].filter(Boolean).join(" · ")}</small></div><button className="text-button" onClick={()=>carryForward(i.id,date)}>Move to next day</button><button className="icon-button" onClick={()=>change(i.id,{done:true})}><CheckCircle2 size={17}/></button></div>)}{!items.some(i=>i.date===date&&!i.done&&["study","revision","learning"].includes(i.type))&&<Empty text="No pending tasks for this day."/>}</Panel><Panel title="Completed on this day">{items.filter(i=>i.date===date&&i.done).map(i=><Task key={i.id} item={i} change={change} remove={remove}/>)}{!items.some(i=>i.date===date&&i.done)&&<Empty text="Completed tasks will be listed here."/>}</Panel></>}
- {page==="Exams"&&<><Panel title="Add an examination"><div className="form-grid"><Field label="Exam name"><input value={examTitle} onChange={e=>setExamTitle(e.target.value)} placeholder="Semester examination"/></Field><Field label="Subject"><input value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Subject"/></Field><Field label="Exam date"><input type="date" value={examDate} onChange={e=>setExamDate(e.target.value)}/></Field><button className="primary align-end" onClick={addExam}>Add examination</button></div></Panel><Panel title="Examination calendar">{upcoming.map(e=><div className="exam-row" key={e.id}><div className="date-box"><b>{new Date(e.date+"T00:00:00").getDate()}</b><small>{new Date(e.date+"T00:00:00").toLocaleDateString(undefined,{month:"short"})}</small></div><div style={{flex:1}}><b>{e.title}</b><small>{e.subject} · {e.date}</small></div><button className="text-button" onClick={()=>editExam(e)}>Edit</button><button className="icon-button" aria-label="Delete examination" onClick={()=>deleteExam(e.id)}><Trash2 size={16}/></button></div>)}{!upcoming.length&&<Empty text="Your upcoming exams will appear here."/>}</Panel></>}
- {page==="Analytics"&&<><div className="stats"><Stat icon={CheckCircle2} label="Tasks completed" value={completed.length}/><Stat icon={Clock3} label="Tasks pending" value={pending.length}/><Stat icon={BookOpen} label="Subjects tracked" value={subjects.length}/><Stat icon={Repeat2} label="Revisions done" value={items.filter(i=>i.type==="revision"&&i.done).length}/></div><Panel title="Task completion"><div className="progress-head"><b>Overall progress</b><strong>{items.length?Math.round(completed.length/items.length*100):0}%</strong></div><div className="progress"><span style={{width:(items.length?completed.length/items.length*100:0)+"%"}}/></div><p className="muted small-text">{completed.length} completed out of {items.length} tracked tasks.</p></Panel><Panel title="Subject overview">{subjects.map(s=><div className="subject-row" key={s}><b>{s}</b><span>{items.filter(i=>i.subject===s&&i.done).length}/{items.filter(i=>i.subject===s).length} tasks completed</span></div>)}{!subjects.length&&<Empty text="Add subjects to see your progress."/>}</Panel></>}
- </div><footer>StudyFlow · Your plans and progress belong to your account.</footer></main>{toast&&<div className="toast">{toast}</div>}</div>
+
+  function continueOffline() {
+    try {
+      const savedItems: unknown = JSON.parse(localStorage.getItem(localItemsKey) || "[]");
+      const savedExams: unknown = JSON.parse(localStorage.getItem(localExamsKey) || "[]");
+      if (!Array.isArray(savedItems) || !Array.isArray(savedExams)) throw new Error("Invalid local data.");
+      setItems(savedItems as StudyItem[]);
+      setExams(savedExams as Exam[]);
+      setOffline(true);
+    } catch {
+      setItems([]);
+      setExams([]);
+      setOffline(true);
+      notify("Saved local data could not be read. Starting with an empty workspace.");
+    }
+  }
+
+  async function addItem(data: NewItem): Promise<string> {
+    if (!user) throw new Error("Sign in or continue offline first.");
+    if (user.uid === "local-device") {
+      const id = crypto.randomUUID();
+      setItems((current) => [{ ...data, id }, ...current]);
+      return id;
+    }
+    if (!db) throw new Error("Cloud storage is not configured.");
+    const ref = await addDoc(collection(db, "users", user.uid, "items"), data);
+    return ref.id;
+  }
+
+  async function updateItem(id: string, patch: Partial<StudyItem>): Promise<boolean> {
+    if (!user) return false;
+    try {
+      if (user.uid === "local-device") {
+        setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+        return true;
+      }
+      if (!db) throw new Error("Cloud storage is not configured.");
+      const data = { ...patch };
+      delete data.id;
+      await updateDoc(doc(db, "users", user.uid, "items", id), data);
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not update the record.");
+      return false;
+    }
+  }
+
+  async function deleteItem(item: StudyItem) {
+    if (!user || !window.confirm(`Delete “${item.title}”? This cannot be undone.`)) return;
+    try {
+      if (user.uid === "local-device") {
+        setItems((current) => current.filter((entry) => entry.id !== item.id));
+      } else {
+        if (!db) throw new Error("Cloud storage is not configured.");
+        await deleteDoc(doc(db, "users", user.uid, "items", item.id));
+      }
+      notify("Deleted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not delete the record.");
+    }
+  }
+
+  async function saveSubject(event: React.FormEvent) {
+    event.preventDefault();
+    const name = subjectName.trim();
+    if (!name) return;
+    if (items.some((entry) => entry.type === "subject" && entry.title.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      notify("That subject already exists.");
+      return;
+    }
+    try {
+      await addItem({ type: "subject", title: name, semester: semester.trim(), createdAt: Date.now() });
+      setSubjectName("");
+      setSemester("");
+      notify("Subject added.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not add subject.");
+    }
+  }
+
+  async function renameSubject(subject: StudyItem) {
+    if (subject.id.startsWith("legacy-")) {
+      notify("Add this existing subject above to manage its semester.");
+      return;
+    }
+    const title = window.prompt("Subject name", subject.title);
+    if (title === null || !title.trim()) return;
+    if (items.some((entry) => entry.type === "subject" && entry.id !== subject.id && entry.title.toLocaleLowerCase() === title.trim().toLocaleLowerCase())) {
+      notify("Another subject already has that name.");
+      return;
+    }
+    const nextSemester = window.prompt("Semester", subject.semester || "");
+    if (nextSemester === null) return;
+    try {
+      if (!await updateItem(subject.id, { title: title.trim(), semester: nextSemester.trim() })) return;
+      const related = items.filter((item) => item.subject === subject.title && item.id !== subject.id);
+      const results = await Promise.all(related.map((item) => updateItem(item.id, { subject: title.trim() })));
+      if (results.some((success) => !success)) return;
+      notify("Subject updated.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not update the subject.");
+    }
+  }
+
+  async function deleteSubject(subject: StudyItem) {
+    const related = items.filter((item) => item.subject === subject.title && item.id !== subject.id);
+    if (!window.confirm(`Delete ${subject.title} and its ${related.length} related record(s)?`)) return;
+    try {
+      await Promise.all(related.map((item) => deleteItemWithoutConfirm(item)));
+      if (!subject.id.startsWith("legacy-")) await deleteItemWithoutConfirm(subject);
+      notify("Subject and related records deleted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not delete the subject.");
+    }
+  }
+
+  async function deleteItemWithoutConfirm(item: StudyItem) {
+    if (!user) throw new Error("No active user.");
+    if (user.uid === "local-device") {
+      setItems((current) => current.filter((entry) => entry.id !== item.id));
+      return;
+    }
+    if (!db) throw new Error("Cloud storage is not configured.");
+    await deleteDoc(doc(db, "users", user.uid, "items", item.id));
+  }
+
+  async function saveTopic(event: React.FormEvent) {
+    event.preventDefault();
+    const title = topicTitle.trim();
+    if (!title || !topicSubject) return;
+    const numericDuration = Number(duration);
+    if (!Number.isFinite(numericDuration) || numericDuration < 5) {
+      notify("Topic duration must be at least five minutes.");
+      return;
+    }
+    try {
+      await addItem({
+        type: "topic",
+        title,
+        subject: topicSubject,
+        unit: topicUnit.trim(),
+        duration: numericDuration,
+        done: false,
+        createdAt: Date.now(),
+      });
+      setTopicTitle("");
+      setTopicUnit("");
+      notify("Topic added.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not add topic.");
+    }
+  }
+
+  async function editTopic(topic: StudyItem) {
+    const title = window.prompt("Topic name", topic.title);
+    if (title === null || !title.trim()) return;
+    const subject = window.prompt("Subject", topic.subject || "");
+    if (subject === null || !subject.trim()) return;
+    const unit = window.prompt("Unit", topic.unit || "");
+    if (unit === null) return;
+    const value = window.prompt("Estimated study time in minutes", String(topic.duration || 45));
+    if (value === null) return;
+    const nextDuration = Number(value);
+    if (!Number.isFinite(nextDuration) || nextDuration < 5) {
+      notify("Duration must be at least five minutes.");
+      return;
+    }
+    try {
+      if (!await updateItem(topic.id, { title: title.trim(), subject: subject.trim(), unit: unit.trim(), duration: nextDuration })) return;
+      notify("Topic updated.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not update topic.");
+    }
+  }
+
+  async function saveActivity(type: "study" | "learning" | "revision") {
+    const topic = topicMap.get(selectedTopic);
+    const title = topic?.title || topicTitle.trim();
+    const subject = topic?.subject || topicSubject;
+    if (!title) {
+      notify("Select a syllabus topic or enter a task name.");
+      return;
+    }
+    if (!date || !Number.isFinite(duration) || duration < 5) {
+      notify("Choose a date and a duration of at least five minutes.");
+      return;
+    }
+    try {
+      await addItem({
+        type,
+        title,
+        subject,
+        ...(topic ? { topicId: topic.id } : {}),
+        ...(type === "study" && topic ? { sourceTopicId: topic.id } : {}),
+        date,
+        duration,
+        notes: notes.trim(),
+        startTime: type === "study" || type === "revision" ? startTime : "",
+        done: false,
+        createdAt: Date.now(),
+      });
+      setNotes("");
+      setTopicTitle("");
+      notify(type === "revision" ? "Revision scheduled." : type === "learning" ? "Learning log saved." : "Study task scheduled.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save this activity.");
+    }
+  }
+
+  async function reschedule(item: StudyItem, nextDate: string, nextTime?: string) {
+    if (!nextDate) return;
+    const dateChanged = nextDate !== item.date;
+    const patch: Partial<StudyItem> = { date: nextDate };
+    if (dateChanged) {
+      const originalDate = item.originalDate || item.date;
+      if (originalDate) patch.originalDate = originalDate;
+      patch.previousDates = [...(item.previousDates || []), ...(item.date ? [item.date] : [])];
+    }
+    if (nextTime !== undefined) patch.startTime = nextTime;
+    try {
+      if (!await updateItem(item.id, patch)) return;
+      notify("Task rescheduled; its original date is retained.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not reschedule this task.");
+    }
+  }
+
+  async function generatePlan() {
+    const remaining = getUnplannedTopics(topics, items);
+    const queues = new Map<string, StudyItem[]>();
+    remaining.forEach((topic) => {
+      const key = topic.subject || "Other";
+      if (!queues.has(key)) queues.set(key, []);
+      queues.get(key)!.push(topic);
+    });
+    const balanced: StudyItem[] = [];
+    const subjectQueues = [...queues.values()];
+    while (subjectQueues.some((queue) => queue.length)) {
+      subjectQueues.forEach((queue) => {
+        const topic = queue.shift();
+        if (topic) balanced.push(topic);
+      });
+    }
+    const { sessions, unplanned } = createStudyPlan({
+      topics: balanced,
+      existingSessions: items,
+      date,
+      startTime,
+      availableMinutes,
+    });
+    if (!sessions.length) {
+      notify("No remaining topic fits the available window without overlapping another session.");
+      return;
+    }
+    setGenerating(true);
+    try {
+      for (const session of sessions) await addItem(session);
+      notify(
+        unplanned.length
+          ? `${sessions.length} tasks added. ${unplanned.length} topic(s) could not fit.`
+          : `${sessions.length} study tasks added.`,
+      );
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not generate the timetable.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function saveExam(event: React.FormEvent) {
+    event.preventDefault();
+    if (!examTitle.trim() || !examSubject || !examDate) return;
+    const exam = {
+      title: examTitle.trim(),
+      subject: examSubject,
+      date: examDate,
+      topicIds: examTopicIds,
+      preparedTopicIds: [],
+    };
+    try {
+      if (!user) throw new Error("Sign in or continue offline first.");
+      if (user.uid === "local-device") {
+        setExams((current) => [{ ...exam, id: crypto.randomUUID() }, ...current]);
+      } else {
+        if (!db) throw new Error("Cloud storage is not configured.");
+        await addDoc(collection(db, "users", user.uid, "exams"), exam);
+      }
+      setExamTitle("");
+      setExamDate("");
+      setExamTopicIds([]);
+      notify("Examination saved.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not save examination.");
+    }
+  }
+
+  async function editExam(exam: Exam) {
+    const title = window.prompt("Examination name", exam.title);
+    if (title === null || !title.trim()) return;
+    const nextDate = window.prompt("Exam date (YYYY-MM-DD)", exam.date);
+    if (nextDate === null || !isValidDate(nextDate)) {
+      notify("Enter the date as YYYY-MM-DD.");
+      return;
+    }
+    const subject = window.prompt("Subject", exam.subject);
+    if (subject === null || !subject.trim()) return;
+    try {
+      const patch = {
+        title: title.trim(),
+        date: nextDate,
+        subject: subject.trim(),
+        topicIds: exam.topicIds || [],
+        preparedTopicIds: exam.preparedTopicIds || [],
+      };
+      if (user?.uid === "local-device") {
+        setExams((current) => current.map((entry) => (entry.id === exam.id ? { ...entry, ...patch } : entry)));
+      } else {
+        if (!user || !db) throw new Error("Cloud storage is not configured.");
+        await updateDoc(doc(db, "users", user.uid, "exams", exam.id), patch);
+      }
+      notify("Examination updated.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not update examination.");
+    }
+  }
+
+  async function deleteExam(exam: Exam) {
+    if (!user || !window.confirm(`Delete “${exam.title}”?`)) return;
+    try {
+      if (user.uid === "local-device") setExams((current) => current.filter((entry) => entry.id !== exam.id));
+      else {
+        if (!db) throw new Error("Cloud storage is not configured.");
+        await deleteDoc(doc(db, "users", user.uid, "exams", exam.id));
+      }
+      notify("Examination deleted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not delete examination.");
+    }
+  }
+
+  async function setExamTopic(exam: Exam, topicId: string, included: boolean) {
+    if (!user) return;
+    const currentExam = exams.find((entry) => entry.id === exam.id) || exam;
+    const topicIds = new Set(currentExam.topicIds || []);
+    if (included) topicIds.add(topicId);
+    else topicIds.delete(topicId);
+    const patch = { topicIds: [...topicIds] };
+    try {
+      setExams((current) => current.map((entry) => entry.id === exam.id ? { ...entry, ...patch } : entry));
+      if (user.uid !== "local-device") {
+        if (!db) throw new Error("Cloud storage is not configured.");
+        await updateDoc(doc(db, "users", user.uid, "exams", exam.id), patch);
+      }
+    } catch (error) {
+      setExams((current) => current.map((entry) => entry.id === exam.id ? currentExam : entry));
+      notify(error instanceof Error ? error.message : "Could not update exam topics.");
+    }
+  }
+
+  async function setExamPrepared(exam: Exam, topicId: string, prepared: boolean) {
+    if (!user) return;
+    const currentExam = exams.find((entry) => entry.id === exam.id) || exam;
+    const preparedTopicIds = new Set(currentExam.preparedTopicIds || []);
+    if (prepared) preparedTopicIds.add(topicId);
+    else preparedTopicIds.delete(topicId);
+    const patch = { preparedTopicIds: [...preparedTopicIds] };
+    try {
+      setExams((current) => current.map((entry) => entry.id === exam.id ? { ...entry, ...patch } : entry));
+      if (user.uid !== "local-device") {
+        if (!db) throw new Error("Cloud storage is not configured.");
+        await updateDoc(doc(db, "users", user.uid, "exams", exam.id), patch);
+      }
+    } catch (error) {
+      setExams((current) => current.map((entry) => entry.id === exam.id ? currentExam : entry));
+      notify(error instanceof Error ? error.message : "Could not update exam preparation.");
+    }
+  }
+
+  async function signOutApp() {
+    if (offline) {
+      setOffline(false);
+      return;
+    }
+    try {
+      if (!auth) throw new Error("Authentication is not configured.");
+      await signOut(auth);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not sign out.");
+    }
+  }
+
+  async function extractPdf(file?: File) {
+    if (!file) return;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      notify("Choose a PDF file.");
+      return;
+    }
+    setPdfBusy(true);
+    setPdfPreview("");
+    let worker: { recognize: (image: HTMLCanvasElement) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> } | undefined;
+    try {
+      const pdfjs = await import("pdfjs-dist");
+      pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
+      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      const pages: string[] = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        const page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        const rows = new Map<number, string[]>();
+        for (const entry of content.items) {
+          if (!("str" in entry) || !entry.str.trim()) continue;
+          const y = Math.round(entry.transform[5]);
+          rows.set(y, [...(rows.get(y) || []), entry.str.trim()]);
+        }
+        let text = [...rows.entries()]
+          .sort(([left], [right]) => right - left)
+          .map(([, row]) => row.join(" "))
+          .join("\n")
+          .trim();
+        if (text.length < 25) {
+          if (!worker) {
+            const { createWorker } = await import("tesseract.js");
+            worker = await createWorker("eng");
+          }
+          const viewport = page.getViewport({ scale: 1.6 });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Could not prepare a page for OCR.");
+          await page.render({ canvasContext: context, viewport }).promise;
+          text = (await worker.recognize(canvas)).data.text;
+        }
+        pages.push(text);
+      }
+      setPdfPreview(pages.join("\n").split("\n").map((line) => line.trim()).filter(Boolean).join("\n"));
+      notify("Extraction is ready. Correct it before importing.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not extract this PDF.");
+    } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch (error) {
+          notify(error instanceof Error ? error.message : "Could not stop the PDF OCR worker.");
+        }
+      }
+      setPdfBusy(false);
+    }
+  }
+
+  async function importPdf() {
+    if (!topicSubject || !pdfPreview.trim()) {
+      notify("Choose a subject and review the extracted text.");
+      return;
+    }
+    const extractedTopics: { title: string; unit: string }[] = [];
+    let currentUnit = "";
+    for (const rawLine of pdfPreview.split("\n")) {
+      const line = rawLine.replace(/^[-•*\d.)\s]+/, "").trim();
+      if (line.length < 3 || line.length >= 180) continue;
+      if (/^(unit|chapter|module)\s+([\w.-]+)(?:\s*[:–-]\s*|\s+)?/i.test(line)) {
+        currentUnit = line;
+        continue;
+      }
+      extractedTopics.push({ title: line, unit: currentUnit });
+    }
+    const uniqueTopics = [...new Map(extractedTopics.map((topic) => [topic.title.toLocaleLowerCase(), topic])).values()].slice(0, 250);
+    if (!uniqueTopics.length) {
+      notify("No topic-like lines were found.");
+      return;
+    }
+    try {
+      for (const [index, topic] of uniqueTopics.entries()) {
+        await addItem({
+          type: "topic",
+          title: topic.title,
+          subject: topicSubject,
+          unit: topic.unit,
+          duration: 45,
+          done: false,
+          createdAt: Date.now() + index,
+        });
+      }
+      setPdfPreview("");
+      notify(`${uniqueTopics.length} reviewed topic(s) imported.`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not import topics.");
+    }
+  }
+
+  async function requestReminders() {
+    if (typeof Notification === "undefined") {
+      notify("Notifications are not supported in this browser.");
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      notify(permission === "granted" ? "Reminders are enabled while StudyFlow is open." : "Notification permission was not granted.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not request notification permission.");
+    }
+  }
+
+  if ((auth && !authReady) || (user && loadedOwner !== user.uid)) {
+    return <div className="auth-shell"><div className="auth-card"><div className="brand-mark">S</div><h1>Loading your private study space…</h1></div></div>;
+  }
+
+  if (!user) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <div className="brand-mark">S</div>
+          <p className="eyebrow">YOUR PERSONAL STUDY SPACE</p>
+          <h1>StudyFlow</h1>
+          <p className="muted">Make every study session count.</p>
+          <form onSubmit={authenticate}>
+            <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+            <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} required /></label>
+            <button className="primary full" disabled={busy}>{busy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}</button>
+          </form>
+          {authError && <p className="error">{authError}</p>}
+          <div className="auth-switch">
+            {authMode === "login" ? "New to StudyFlow?" : "Already have an account?"}
+            <button onClick={() => setAuthMode(authMode === "login" ? "signup" : "login")}>{authMode === "login" ? "Create account" : "Sign in"}</button>
+          </div>
+          {auth && <button className="text-button" onClick={() => {
+            const activeAuth = auth;
+            if (!email) { setAuthError("Enter your email first."); return; }
+            if (!activeAuth) { setAuthError("Cloud sign-in is not configured."); return; }
+            void sendPasswordResetEmail(activeAuth, email).then(() => notify("Password reset email sent.")).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Could not send reset email."));
+          }}>Forgot password?</button>}
+          <button className="text-button" onClick={continueOffline}>Continue on this device (offline mode)</button>
+          <p className="muted small-text">Offline data stays in this browser and does not sync across devices.</p>
+          {!configured && <div className="setup-note">Cloud accounts require the publisher’s shared Firebase configuration.</div>}
+        </div>
+        {toast && <div className="toast" role="status">{toast}</div>}
+      </div>
+    );
+  }
+
+  const subjectsWithTopics = subjects.filter((entry) => topics.some((topic) => topic.subject === entry.title));
+  const totalTopicMinutes = items
+    .filter((item) => ["study", "learning", "revision"].includes(item.type) && item.done)
+    .reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
+
+  return (
+    <div className="app-shell">
+      <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
+        <div className="brand"><div className="brand-mark small">S</div><span>StudyFlow</span><button className="icon-button close-mobile" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
+        <div className="profile"><div className="avatar">{(user.email || "S")[0].toUpperCase()}</div><div><b>{user.email?.split("@")[0]}</b><small>{offline ? "Offline workspace" : "My study space"}</small></div></div>
+        <nav>{sections.map(([name, Icon]) => <button key={name} className={page === name ? "nav-item active" : "nav-item"} onClick={() => { setPage(name); setMobileOpen(false); }}><Icon size={18} />{name}</button>)}</nav>
+        <div className="sidebar-bottom">
+          <button className="nav-item" onClick={() => void requestReminders()}><Settings size={18} />Enable reminders</button>
+          <button className="nav-item" onClick={() => void signOutApp()}><LogOut size={18} />Sign out</button>
+          <small>StudyFlow · Stay consistent</small>
+        </div>
+      </aside>
+      <main className="main">
+        <header className="topbar"><button className="icon-button menu-button" onClick={() => setMobileOpen(true)}><Menu /></button><div><span className="eyebrow">STUDY SPACE</span><h2>{page}</h2></div><div className="top-date">{new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</div></header>
+        <div className="content">
+          {page === "Overview" && <>
+            <section className="welcome"><div><p className="eyebrow light">A LITTLE PROGRESS EVERY DAY</p><h1>Welcome back!</h1><p>Your next step is the one that matters.</p></div><div className="welcome-icon"><GraduationCap size={54} /></div></section>
+            <div className="stats">
+              <Stat icon={CheckCircle2} label="Tasks completed" value={completedTasks.length} />
+              <Stat icon={Clock3} label="Tasks pending" value={studyTasks.length - completedTasks.length} />
+              <Stat icon={CalendarDays} label="Today's activities" value={todaysTasks.length} />
+              <Stat icon={Target} label="Upcoming exams" value={upcomingExams.length} />
+            </div>
+            <div className="grid-two">
+              <Panel title="Today's focus" action={() => setPage("Timetable")} actionText="Open timetable">
+                {todaysTasks.length ? todaysTasks.map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} />) : <Empty text="Your day is open. Add a study task to get started." />}
+              </Panel>
+              <Panel title="Upcoming examinations" action={() => setPage("Exams")} actionText="Manage">
+                {upcomingExams.slice(0, 4).map((exam) => <ExamSummary key={exam.id} exam={exam} topicMap={topicMap} />)}
+                {!upcomingExams.length && <Empty text="Add your next exam date here." />}
+              </Panel>
+            </div>
+            <div className="grid-two">
+              <Panel title="Upcoming revisions" action={() => setPage("Revisions")} actionText="View history">
+                {upcomingRevisions.map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: true })} onDelete={() => void deleteItem(item)} />)}
+                {!upcomingRevisions.length && <Empty text="No revisions are scheduled." />}
+              </Panel>
+              <Panel title="Recent learning" action={() => setPage("Learning log")} actionText="View history">
+                {recentLearning.map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} />)}
+                {!recentLearning.length && <Empty text="Save a learning log to start your history." />}
+              </Panel>
+            </div>
+            <Panel title="Syllabus progress">
+              {subjectsWithTopics.map((entry) => {
+                const subjectTopics = topics.filter((topic) => topic.subject === entry.title);
+                const done = subjectTopics.filter((topic) => topic.done).length;
+                return <ProgressRow key={entry.id} label={`${entry.title}${entry.semester ? ` · ${entry.semester}` : ""}`} done={done} total={subjectTopics.length} />;
+              })}
+              {!subjectsWithTopics.length && <Empty text="Add subjects and topics to see progress." />}
+            </Panel>
+            <div className="stats"><Stat icon={Clock3} label="Study minutes completed" value={totalTopicMinutes} /><Stat icon={Repeat2} label="Revisions completed" value={items.filter((item) => item.type === "revision" && item.done).length} /></div>
+          </>}
+
+          {page === "Subjects" && <>
+            <Panel title="Add a subject"><form className="form-grid" onSubmit={saveSubject}><Field label="Subject name"><input value={subjectName} onChange={(event) => setSubjectName(event.target.value)} placeholder="e.g. Biology" required /></Field><Field label="Semester"><input value={semester} onChange={(event) => setSemester(event.target.value)} placeholder="e.g. Semester 1" /></Field><button className="primary align-end"><Plus size={17} />Add subject</button></form></Panel>
+            <Panel title="Add a syllabus topic"><form className="form-grid" onSubmit={saveTopic}><Field label="Topic name"><input value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} placeholder="e.g. Cell structure" required /></Field><Field label="Subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)} required><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}{entry.semester ? ` · ${entry.semester}` : ""}</option>)}</select></Field><Field label="Unit"><input value={topicUnit} onChange={(event) => setTopicUnit(event.target.value)} placeholder="e.g. Unit 1" /></Field><Field label="Estimated study time (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><button className="primary align-end"><Plus size={17} />Add topic</button></form></Panel>
+            <Panel title="Import syllabus PDF"><p className="small-text">Text extraction and OCR are suggestions only. Review and edit the result before importing.</p><div className="form-grid"><Field label="PDF file"><input type="file" accept="application/pdf,.pdf" disabled={pdfBusy} onChange={(event) => void extractPdf(event.target.files?.[0])} /></Field><Field label="Import into subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)}><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Review extracted text" wide><textarea value={pdfPreview} onChange={(event) => setPdfPreview(event.target.value)} placeholder={pdfBusy ? "Extracting text and running OCR…" : "Extraction preview appears here."} /></Field><button className="primary align-end" disabled={pdfBusy || !pdfPreview.trim()} onClick={() => void importPdf()}>{pdfBusy ? "Processing…" : "Import reviewed topics"}</button></div></Panel>
+            <Panel title="Subjects and units">
+              {subjects.map((entry) => {
+                const subjectTopics = topics.filter((topic) => topic.subject === entry.title);
+                const units = [...new Set(subjectTopics.map((topic) => topic.unit?.trim()).filter(Boolean))] as string[];
+                return <section className="subject-block" key={entry.id}>
+                  <div className="subject-heading"><div><b>{entry.title}</b><small>{entry.semester || "Semester not set"} · {subjectTopics.filter((topic) => topic.done).length}/{subjectTopics.length} topics complete</small></div><button className="text-button" onClick={() => void renameSubject(entry)}>Edit</button><button className="icon-button" aria-label={`Delete ${entry.title}`} onClick={() => void deleteSubject(entry)}><Trash2 size={16} /></button></div>
+                  {units.map((unit) => {const rows = subjectTopics.filter((topic) => topic.unit === unit); return <ProgressRow key={unit} label={unit} done={rows.filter((topic) => topic.done).length} total={rows.length} />;})}
+                  {subjectTopics.filter((topic) => !topic.unit).map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}
+                  {subjectTopics.filter((topic) => topic.unit).map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}
+                  {!subjectTopics.length && <Empty text="No topics in this subject yet." />}
+                </section>;
+              })}
+              {!subjects.length && <Empty text="Create a subject to organize its syllabus." />}
+            </Panel>
+          </>}
+
+          {page === "Learning log" && <>
+            <Panel title="Record what you learned"><div className="form-grid"><Field label="Syllabus topic"><select value={selectedTopic} onChange={(event) => setSelectedTopic(event.target.value)}><option value="">Choose a topic or enter one below</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.subject} · {topic.title}</option>)}</select></Field><Field label="Topic / concept"><input value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} placeholder="What did you learn?" /></Field><Field label="Subject"><select value={topicSubject} onChange={(event) => setTopicSubject(event.target.value)}><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Study time (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><Field label="Notes" wide><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Key points and questions to revisit…" /></Field><button className="primary align-end" onClick={() => void saveActivity("learning")}>Save learning log</button></div></Panel>
+            <Panel title="Learning history">{items.filter((item) => item.type === "learning").sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} />)}{!items.some((item) => item.type === "learning") && <Empty text="Your saved learning history will appear here." />}</Panel>
+          </>}
+
+          {page === "Timetable" && <>
+            <Panel title="Build your study plan"><div className="form-grid"><Field label="Topic or task"><select value={selectedTopic} onChange={(event) => setSelectedTopic(event.target.value)}><option value="">Choose a syllabus topic</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.subject} · {topic.title}</option>)}</select></Field><Field label="Study date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Duration (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><Field label="Start time"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><Field label="Available minutes"><input type="number" min="15" value={availableMinutes} onChange={(event) => setAvailableMinutes(Number(event.target.value))} /></Field><button className="primary align-end" onClick={() => void saveActivity("study")}>Add study task</button><button className="primary align-end" disabled={generating} onClick={() => void generatePlan()}>{generating ? "Generating…" : "Auto-plan topics"}</button></div><p className="small-text">The planner balances subjects, reserves five-minute breaks, avoids existing study/revision sessions, and reports what does not fit.</p></Panel>
+            <Panel title={`Schedule · ${date}`}>{scheduled.map((item) => <ScheduleRow key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} onReschedule={(nextDate, time) => void reschedule(item, nextDate, time)} />)}{!scheduled.length && <Empty text="No study or revision sessions are scheduled for this date." />}</Panel>
+          </>}
+
+          {page === "Revisions" && <>
+            <Panel title="Schedule a revision"><div className="form-grid"><Field label="Topic"><select value={selectedTopic} onChange={(event) => setSelectedTopic(event.target.value)}><option value="">Choose a topic</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.subject} · {topic.title}</option>)}</select></Field><Field label="Revision date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Duration (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><Field label="Starting time"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><button className="primary align-end" onClick={() => void saveActivity("revision")}>Schedule revision</button></div></Panel>
+            <Panel title="Revision history">{items.filter((item) => item.type === "revision").sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((item) => <ScheduleRow key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} onReschedule={(nextDate, time) => void reschedule(item, nextDate, time)} />)}{!items.some((item) => item.type === "revision") && <Empty text="Schedule a topic revision to begin your revision history." />}</Panel>
+          </>}
+
+          {page === "Pending" && <>
+            <Panel title="Daily pending tasks"><Field label="Date"><input type="date" value={pendingDate} onChange={(event) => setPendingDate(event.target.value)} /></Field><p className="small-text">Moving a task keeps its original date and every previous scheduled date.</p>{items.filter((item) => item.date === pendingDate && !item.done && ["study", "revision", "learning"].includes(item.type)).map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.type, item.date, item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small></div><button className="text-button" onClick={() => void reschedule(item, addDays(pendingDate, 1))}>Carry forward</button><button className="check" aria-label="Mark complete" onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button><button className="icon-button" aria-label="Delete task" onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}{!items.some((item) => item.date === pendingDate && !item.done && ["study", "revision", "learning"].includes(item.type)) && <Empty text="No pending tasks for this date." />}</Panel>
+            <Panel title="Completed on this day">{items.filter((item) => item.date === pendingDate && item.done).map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: false })} onDelete={() => void deleteItem(item)} />)}</Panel>
+          </>}
+
+          {page === "Exams" && <>
+            <Panel title="Add an examination"><form className="form-grid" onSubmit={saveExam}><Field label="Exam name"><input value={examTitle} onChange={(event) => setExamTitle(event.target.value)} required /></Field><Field label="Subject"><select value={examSubject} onChange={(event) => { setExamSubject(event.target.value); setExamTopicIds([]); }} required><option value="">Select a subject</option>{subjects.map((entry) => <option key={entry.id} value={entry.title}>{entry.title}</option>)}</select></Field><Field label="Exam date"><input type="date" value={examDate} onChange={(event) => setExamDate(event.target.value)} required /></Field><Field label="Topics included" wide><div className="checklist">{topics.filter((topic) => topic.subject === examSubject).map((topic) => <label key={topic.id}><input type="checkbox" checked={examTopicIds.includes(topic.id)} onChange={(event) => setExamTopicIds((current) => event.target.checked ? [...current, topic.id] : current.filter((id) => id !== topic.id))} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}{examSubject && !topics.some((topic) => topic.subject === examSubject) && <span className="small-text">No topics for this subject yet.</span>}</div></Field><button className="primary align-end">Add examination</button></form></Panel>
+            <Panel title="Examination calendar">{allExams.map((exam) => <div className="exam-card" key={exam.id}><div className="exam-row"><div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div><div className="exam-details"><b>{exam.title}</b><small>{exam.subject} · {exam.date} · {exam.date >= today() ? `${Math.ceil((new Date(`${exam.date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86_400_000)} days left` : "Past examination"}</small></div><button className="text-button" onClick={() => void editExam(exam)}>Edit</button><button className="icon-button" aria-label={`Delete ${exam.title}`} onClick={() => void deleteExam(exam)}><Trash2 size={16} /></button></div><ExamProgress exam={exam} topics={topicMap} availableTopics={topics.filter((topic) => topic.subject === exam.subject)} onInclude={(topicId, included) => void setExamTopic(exam, topicId, included)} onToggle={(topicId, prepared) => void setExamPrepared(exam, topicId, prepared)} /></div>)}{!allExams.length && <Empty text="Your examinations will appear here." />}</Panel>
+          </>}
+
+          {page === "Analytics" && <>
+            <div className="stats"><Stat icon={CheckCircle2} label="Topics complete" value={topics.filter((topic) => topic.done).length} /><Stat icon={Clock3} label="Study minutes logged" value={totalTopicMinutes} /><Stat icon={BookOpen} label="Subjects" value={subjects.length} /><Stat icon={Repeat2} label="Revisions complete" value={items.filter((item) => item.type === "revision" && item.done).length} /></div>
+            <Panel title="Subject and unit progress">{subjectsWithTopics.map((entry) => {const subjectTopics = topics.filter((topic) => topic.subject === entry.title); return <div key={entry.id}><ProgressRow label={entry.title} done={subjectTopics.filter((topic) => topic.done).length} total={subjectTopics.length} />{[...new Set(subjectTopics.map((topic) => topic.unit).filter(Boolean))].map((unit) => {const rows = subjectTopics.filter((topic) => topic.unit === unit); return <ProgressRow key={`${entry.id}-${unit}`} label={`↳ ${unit}`} done={rows.filter((topic) => topic.done).length} total={rows.length} />;})}</div>;})}{!subjectsWithTopics.length && <Empty text="Add topics to see academic progress." />}</Panel>
+            <Panel title="Study time by subject">{subjects.map((entry) => {const minutes = items.filter((item) => item.subject === entry.title && ["study", "learning", "revision"].includes(item.type) && item.done).reduce((sum, item) => sum + (Number(item.duration) || 0), 0); const maximum = Math.max(1, ...subjects.map((subjectEntry) => items.filter((item) => item.subject === subjectEntry.title && ["study", "learning", "revision"].includes(item.type) && item.done).reduce((sum, item) => sum + (Number(item.duration) || 0), 0))); return <div className="chart-row" key={entry.id}><span>{entry.title}</span><div className="progress"><span style={{ width: `${minutes / maximum * 100}%` }} /></div><b>{minutes} min</b></div>;})}{!subjects.length && <Empty text="Add subjects to see time statistics." />}</Panel>
+            <Panel title="Learning and revision totals"><div className="subject-row"><b>Learning records</b><span>{items.filter((item) => item.type === "learning").length}</span></div><div className="subject-row"><b>Revision sessions</b><span>{items.filter((item) => item.type === "revision").length} total · {items.filter((item) => item.type === "revision" && item.done).length} complete</span></div><div className="subject-row"><b>Study tasks</b><span>{items.filter((item) => item.type === "study").length} total · {items.filter((item) => item.type === "study" && item.done).length} complete</span></div></Panel>
+          </>}
+        </div>
+        <footer>StudyFlow · Your plans and progress belong to your account.</footer>
+      </main>
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
 }
-function Stat({icon:Icon,label,value}:{icon:React.ElementType;label:string;value:number}){return <div className="stat-card"><div className="stat-icon"><Icon size={19}/></div><div><strong>{value}</strong><small>{label}</small></div></div>}
-function Panel({title,children,action,actionText}:{title:string;children:React.ReactNode;action?:()=>void;actionText?:string}){return <section className="panel"><div className="panel-head"><h3>{title}</h3>{action&&<button className="text-button" onClick={action}>{actionText}</button>}</div>{children}</section>}
-function Field({label,children,wide}:{label:string;children:React.ReactNode;wide?:boolean}){return <label className={wide?"field wide":"field"}>{label}{children}</label>}
-function Empty({text}:{text:string}){return <div className="empty"><div className="empty-icon"><BookOpen size={22}/></div><p>{text}</p></div>}
-function Task({item,change,remove}:{item:Item;change:(id:string,p:Partial<Item>)=>void;remove:(id:string)=>void}){return <div className={item.done?"task-row done":"task-row"}><button className="check" onClick={()=>change(item.id,{done:!item.done})}>{item.done?<CheckCircle2 size={20}/>:<span/>}</button><div className="task-main"><b>{item.title}</b><small>{[item.subject,item.date,item.duration?item.duration+" min":""].filter(Boolean).join(" · ")}</small>{item.notes&&<p>{item.notes}</p>}</div><button className="icon-button" aria-label="Delete" onClick={()=>remove(item.id)}><Trash2 size={16}/></button></div>}
+
+function Stat({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: number }) {
+  return <div className="stat-card"><div className="stat-icon"><Icon size={19} /></div><div><strong>{value}</strong><small>{label}</small></div></div>;
+}
+function Panel({ title, children, action, actionText }: { title: string; children: React.ReactNode; action?: () => void; actionText?: string }) {
+  return <section className="panel"><div className="panel-head"><h3>{title}</h3>{action && <button className="text-button" onClick={action}>{actionText}</button>}</div>{children}</section>;
+}
+function Field({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
+  return <label className={wide ? "field wide" : "field"}>{label}{children}</label>;
+}
+function Empty({ text }: { text: string }) {
+  return <div className="empty"><div className="empty-icon"><BookOpen size={22} /></div><p>{text}</p></div>;
+}
+function Task({ item, onToggle, onDelete }: { item: StudyItem; onToggle: () => void; onDelete: () => void }) {
+  return <div className={item.done ? "task-row done" : "task-row"}><button className="check" aria-label={item.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.date, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small>{item.notes && <p>{item.notes}</p>}</div><button className="icon-button" aria-label={`Delete ${item.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
+}
+function TopicRow({ topic, onToggle, onEdit, onDelete }: { topic: StudyItem; onToggle: () => void; onEdit: () => void; onDelete: () => void }) {
+  return <div className={topic.done ? "task-row done" : "task-row"}><button className="check" aria-label={topic.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{topic.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{topic.title}</b><small>{topic.unit || "No unit"} · {topic.duration || 45} min</small></div><button className="text-button" onClick={onEdit}>Edit</button><button className="icon-button" aria-label={`Delete ${topic.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
+}
+function ProgressRow({ label, done, total }: { label: string; done: number; total: number }) {
+  const percent = total ? Math.round(done / total * 100) : 0;
+  return <div className="progress-row"><div className="progress-head"><b>{label}</b><strong>{done}/{total} · {percent}%</strong></div><div className="progress"><span style={{ width: `${percent}%` }} /></div></div>;
+}
+function ScheduleRow({ item, onToggle, onDelete, onReschedule }: { item: StudyItem; onToggle: () => void; onDelete: () => void; onReschedule: (date: string, time?: string) => void }) {
+  return <div className={item.done ? "schedule-row done" : "schedule-row"}><span className="time-pill">{item.startTime || "—"}</span><div><b>{item.title}</b><small>{[item.subject, item.date, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : "", item.previousDates?.length ? `Previously ${item.previousDates.join(" → ")}` : ""].filter(Boolean).join(" · ")}</small></div><label className="compact-field">Date<input aria-label={`Reschedule ${item.title}`} type="date" value={item.date || today()} onChange={(event) => onReschedule(event.target.value, item.startTime)} /></label><label className="compact-field">Time<input aria-label={`Change time for ${item.title}`} type="time" value={item.startTime || "18:00"} onChange={(event) => onReschedule(item.date || today(), event.target.value)} /></label><button className="check" aria-label={item.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><button className="icon-button" aria-label={`Delete ${item.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
+}
+function ExamSummary({ exam, topicMap }: { exam: Exam; topicMap: Map<string, StudyItem> }) {
+  const linked = (exam.topicIds || []).map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
+  const done = linked.filter((topic) => (exam.preparedTopicIds || []).includes(topic.id)).length;
+  return <div className="exam-row"><div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div><div><b>{exam.title}</b><small>{exam.subject} · {Math.ceil((new Date(`${exam.date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86_400_000)} days · {done}/{linked.length} topics ready</small></div></div>;
+}
+function ExamProgress({ exam, topics, availableTopics, onInclude, onToggle }: {
+  exam: Exam;
+  topics: Map<string, StudyItem>;
+  availableTopics: StudyItem[];
+  onInclude: (topicId: string, included: boolean) => void;
+  onToggle: (topicId: string, done: boolean) => void;
+}) {
+  const linked = (exam.topicIds || []).map((id) => topics.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
+  const prepared = new Set(exam.preparedTopicIds || []);
+  const done = linked.filter((topic) => prepared.has(topic.id)).length;
+  const selectable = [...new Map([...availableTopics, ...linked].map((topic) => [topic.id, topic])).values()];
+  return <div className="exam-progress">
+    <ProgressRow label="Syllabus preparation" done={done} total={linked.length} />
+    {selectable.length > 0 && <div className="checklist">{selectable.map((topic) => {
+      const included = (exam.topicIds || []).includes(topic.id);
+      return <div className="exam-topic" key={topic.id}>
+        <label><input type="checkbox" checked={included} onChange={(event) => onInclude(topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>
+        {included && <label className="exam-topic-done"><input type="checkbox" checked={prepared.has(topic.id)} onChange={(event) => onToggle(topic.id, event.target.checked)} />Prepared for this exam</label>}
+      </div>;
+    })}</div>}
+    {!selectable.length && <small className="small-text">No syllabus topics are linked to this examination.</small>}
+  </div>;
+}
