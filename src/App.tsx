@@ -185,6 +185,7 @@ export default function App() {
   const [revisionSelections, setRevisionSelections] = useState<Record<string, Record<string, string[]>>>({});
   const [revisionPicker, setRevisionPicker] = useState<{ examId: string; subject: string } | null>(null);
   const [subjectTopicsPicker, setSubjectTopicsPicker] = useState<string | null>(null);
+  const [revisionProgressOpen, setRevisionProgressOpen] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
@@ -408,8 +409,8 @@ export default function App() {
   const scheduled = useMemo(
     () =>
       items
-        .filter((item) => ["study", "revision", "learning"].includes(item.type))
-        .filter((item) => item.date === date)
+        .filter((item) => ["study", "learning"].includes(item.type))
+        .filter((item) => item.date === date && Boolean(item.startTime))
         .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || "")),
     [items, date],
   );
@@ -1299,7 +1300,7 @@ export default function App() {
 
           {page === "Timetable" && <>
             <Panel title="Build your timetable"><div className="form-grid"><Field label="Timetable date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Timetable starts at"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><Field label="Available hours"><input type="number" min="0" max="24" step="1" value={availableHours} onChange={(event) => setAvailableHours(Number(event.target.value))} /></Field><Field label="Additional minutes"><input type="number" min="0" max="59" step="1" value={availableMinutePart} onChange={(event) => setAvailableMinutePart(Number(event.target.value))} /></Field></div><p className="small-text">Unscheduled learning logs for this date are scheduled first. Add any non-syllabus tasks below; the planner places activities in order, allows five-minute breaks, and avoids existing sessions.</p><div className="form-grid additional-task-form"><Field label="Additional task (not from your syllabus)"><input value={additionalTaskTitle} onChange={(event) => setAdditionalTaskTitle(event.target.value)} placeholder="e.g. Exercise, dinner, or project work" /></Field><Field label="Task duration (minutes)"><input type="number" min="5" value={additionalTaskDuration} onChange={(event) => setAdditionalTaskDuration(Number(event.target.value))} /></Field><Field label="Preferred task start"><input type="time" value={additionalTaskStartTime} onChange={(event) => setAdditionalTaskStartTime(event.target.value)} /></Field><button className="primary align-end" onClick={addAdditionalTask}><Plus size={17} />Add task</button></div>{(() => {const unscheduledLogs = items.filter((item) => item.type === "learning" && item.date === date && !item.startTime && !item.done); const dayTasks = additionalTasks.filter((task) => task.date === date); const otherDayTasks = additionalTasks.length - dayTasks.length; return <div className="timetable-queue"><h4>To schedule</h4>{unscheduledLogs.map((item) => <div className="queue-row" key={item.id}><span><b>{item.title}</b><small>{item.subject} · {item.duration || 45} min</small></span><span className="queue-type">Learning log</span></div>)}{dayTasks.map((task) => <div className="queue-row" key={task.id}><span><b>{task.title}</b><small>{task.date} · {task.duration} min · preferred start {task.preferredStartTime}</small></span><button className="text-button" onClick={() => setAdditionalTasks((current) => current.filter((entry) => entry.id !== task.id))}>Remove</button></div>)}{otherDayTasks > 0 && <p className="small-text">{otherDayTasks} additional task(s) saved for other dates will not be included.</p>}{!unscheduledLogs.length && !dayTasks.length && <p className="small-text">No activities yet. Add a learning log or an additional task to get started.</p>}</div>;})()}<button className="primary generate-button" disabled={generating} onClick={() => void generatePlan()}>{generating ? "Generating timetable…" : "Generate timetable"}</button></Panel>
-            <Panel title={`Schedule · ${date}`}>{scheduled.map((item) => <ScheduleRow key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} onReschedule={(nextDate, time) => void reschedule(item, nextDate, time)} />)}{!scheduled.length && <Empty text="No learning, study, or revision activities are scheduled for this date." />}</Panel>
+            <Panel title={`Schedule · ${date}`}>{scheduled.map((item) => <div className="schedule-row" key={item.id}><span className="time-pill">{item.startTime}</span><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.duration ? `${item.duration} min` : "", item.type === "learning" ? "Learning log" : "Additional task"].filter(Boolean).join(" · ")}</small></div></div>)}{!scheduled.length && <Empty text="Generate a timetable to display this date's learning logs and additional tasks here." />}</Panel>
           </>}
 
           {page === "Revisions" && <>
@@ -1350,7 +1351,7 @@ export default function App() {
                       const subjectDone = subjectItems.every((item) => item.done);
                       return <section className="exam-subject-saved" key={subject}>
                         <div className="exam-portion-row"><label><input type="checkbox" checked={subjectDone} onChange={(event) => void Promise.all(subjectItems.map((item) => updateItem(item.id, { done: event.target.checked })))} /><b>{subject}</b></label><span className="small-text">{subjectItems.filter((item) => item.done).length}/{subjectItems.length} topics</span></div>
-                        {subjectItems.map((item) => <div className={item.done ? "task-row done" : "task-row"} key={item.id}><button className="check" aria-label={item.done ? "Mark topic incomplete" : "Mark topic complete"} onClick={() => void updateItem(item.id, { done: !item.done })}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{item.examTitle || "Revision"} · Exam: {item.examDate || "—"}</small></div><button className="icon-button" aria-label={`Delete ${item.title} revision`} onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}
+                        <div className="exam-portion-row"><span className="small-text">{subjectItems.length} topic(s)</span><button className="text-button" onClick={() => setRevisionProgressOpen(key)}>View topics</button></div>
                       </section>;
                     })}
                   </section>;
@@ -1358,6 +1359,30 @@ export default function App() {
               })()}
               {!items.some((item) => item.type === "revision") && <Empty text="Your scheduled revision dates and completed topics will appear here." />}
             </Panel>
+            {revisionProgressOpen && (() => {
+              const revisionItems = items.filter((item) => item.type === "revision").sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+              const groups = new Map<string, StudyItem[]>();
+              revisionItems.forEach((item) => {
+                const groupKey = `${item.date || ""}::${item.examId || item.examTitle || "General"}`;
+                groups.set(groupKey, [...(groups.get(groupKey) || []), item]);
+              });
+              const group = groups.get(revisionProgressOpen) || [];
+              const bySubject = [...new Set(group.map((item) => item.subject || "Other"))];
+              return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRevisionProgressOpen(null); }}>
+                <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="revision-progress-title">
+                  <div className="panel-head"><h3 id="revision-progress-title">{group[0]?.date || ""} · {group[0]?.examTitle || "Revision topics"}</h3><button className="icon-button" aria-label="Close revision topics" onClick={() => setRevisionProgressOpen(null)}>×</button></div>
+                  {bySubject.map((subject) => {
+                    const subjectItems = group.filter((item) => (item.subject || "Other") === subject);
+                    const subjectDone = subjectItems.every((item) => item.done);
+                    return <section className="exam-subject-saved" key={subject}>
+                      <div className="exam-portion-row"><label><input type="checkbox" checked={subjectDone} onChange={(event) => void Promise.all(subjectItems.map((item) => updateItem(item.id, { done: event.target.checked })))} /><b>{subject}</b></label><span className="small-text">{subjectItems.filter((item) => item.done).length}/{subjectItems.length} completed</span></div>
+                      {subjectItems.map((item) => <div className={item.done ? "task-row done" : "task-row"} key={item.id}><button className="check" aria-label={item.done ? "Mark topic incomplete" : "Mark topic complete"} onClick={() => void updateItem(item.id, { done: !item.done })}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{item.examTitle || "Revision"} · Exam: {item.examDate || "—"}</small></div><button className="icon-button" aria-label={`Delete ${item.title} revision`} onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}
+                    </section>;
+                  })}
+                  <div className="syllabus-modal-actions"><button className="primary" onClick={() => setRevisionProgressOpen(null)}>Done</button></div>
+                </section>
+              </div>;
+            })()}
           </>}
 
           {page === "Pending" && <>
