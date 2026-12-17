@@ -200,12 +200,13 @@ export default function App() {
       setAuthReady(true);
       return;
     }
+    const currentAuth = auth;
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
     void authPersistenceReady
       .then(() => {
         if (cancelled) return;
-        unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+        unsubscribe = onAuthStateChanged(currentAuth, (nextUser) => {
           setCloudUser(nextUser);
           setProfileName(nextUser?.displayName || "");
           setAuthReady(true);
