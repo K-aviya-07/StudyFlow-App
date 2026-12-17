@@ -23,6 +23,8 @@ import {
   CheckCircle2,
   Clock3,
   GraduationCap,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -138,6 +140,8 @@ export default function App() {
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const [authError, setAuthError] = useState("");
   const [page, setPage] = useState("Overview");
   const [items, setItems] = useState<StudyItem[]>([]);
@@ -1023,6 +1027,28 @@ export default function App() {
     return <div className="auth-shell"><div className="auth-card"><div className="brand-mark">S</div><h1>Loading your private study space…</h1></div></div>;
   }
 
+  async function sendResetEmail() {
+    setAuthError("");
+    const normalizedEmail = email.trim();
+    if (!normalizedEmail) {
+      setAuthError("Enter your account email address first.");
+      return;
+    }
+    if (!auth) {
+      setAuthError("Password reset is unavailable until cloud authentication is configured.");
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, normalizedEmail);
+      notify("Password reset email sent. Check your inbox and spam folder.");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not send the password reset email.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   if (!user) {
     return (
       <div className="auth-shell">
@@ -1033,7 +1059,7 @@ export default function App() {
           <p className="muted">Make every study session count.</p>
           <form onSubmit={authenticate}>
             <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-            <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} required /></label>
+            <label className="password-field">Password<div className="password-input-wrap"><input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} required autoComplete={authMode === "login" ? "current-password" : "new-password"} /><button className="password-toggle" type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
             <button className="primary full" disabled={busy}>{busy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}</button>
           </form>
           {authError && <p className="error">{authError}</p>}
@@ -1041,12 +1067,7 @@ export default function App() {
             {authMode === "login" ? "New to StudyFlow?" : "Already have an account?"}
             <button onClick={() => setAuthMode(authMode === "login" ? "signup" : "login")}>{authMode === "login" ? "Create account" : "Sign in"}</button>
           </div>
-          {auth && <button className="text-button" onClick={() => {
-            const activeAuth = auth;
-            if (!email) { setAuthError("Enter your email first."); return; }
-            if (!activeAuth) { setAuthError("Cloud sign-in is not configured."); return; }
-            void sendPasswordResetEmail(activeAuth, email).then(() => notify("Password reset email sent.")).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Could not send reset email."));
-          }}>Forgot password?</button>}
+          {auth && <button className="text-button" type="button" disabled={resetBusy} onClick={() => void sendResetEmail()}>{resetBusy ? "Sending reset email…" : "Forgot password?"}</button>}
           <button className="text-button" onClick={continueOffline}>Continue on this device (offline mode)</button>
           <p className="muted small-text">Offline data stays in this browser and does not sync across devices.</p>
           {!configured && <div className="setup-note">Cloud accounts require the publisher’s shared Firebase configuration.</div>}
