@@ -183,6 +183,8 @@ export default function App() {
   const [pendingDate, setPendingDate] = useState(today());
   const [revisionDates, setRevisionDates] = useState<Record<string, string>>({});
   const [revisionSelections, setRevisionSelections] = useState<Record<string, Record<string, string[]>>>({});
+  const [revisionPicker, setRevisionPicker] = useState<{ examId: string; subject: string } | null>(null);
+  const [subjectTopicsPicker, setSubjectTopicsPicker] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
@@ -1270,8 +1272,7 @@ export default function App() {
                 return <section className="subject-block" key={entry.id}>
                   <div className="subject-heading"><div><b>{entry.title}</b><small>{entry.semester} · {subjectTopics.filter((topic) => topic.done).length}/{subjectTopics.length} topics complete</small></div><button className="text-button" onClick={() => void renameSubject(entry)}>Edit</button><button className="icon-button" aria-label={`Delete ${entry.title}`} onClick={() => void deleteSubject(entry)}><Trash2 size={16} /></button></div>
                   <ProgressRow label="Subject completion" done={subjectTopics.filter((topic) => topic.done).length} total={subjectTopics.length} />
-                  {units.map((unit) => {const rows = subjectTopics.filter((topic) => topic.unit?.trim() === unit); return <section className="unit-block" key={unit}><ProgressRow label={unit} done={rows.filter((topic) => topic.done).length} total={rows.length} onToggle={() => void toggleTopicGroup(rows)} /><div className="unit-topics">{rows.map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}</div></section>;})}
-                  {unassignedTopics.length > 0 && <section className="unit-block"><ProgressRow label="Other topics" done={unassignedTopics.filter((topic) => topic.done).length} total={unassignedTopics.length} onToggle={() => void toggleTopicGroup(unassignedTopics)} /><div className="unit-topics">{unassignedTopics.map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}</div></section>}
+                  <div className="exam-portion-row"><span className="small-text">{units.length} unit(s) · {subjectTopics.length} topic(s)</span><button className="text-button" onClick={() => setSubjectTopicsPicker(entry.id)}>View syllabus topics</button></div>
                   {!subjectTopics.length && <Empty text="No topics in this subject yet." />}
                 </section>;
               })}
@@ -1321,8 +1322,7 @@ export default function App() {
                     const chosen = new Set(selected[entry.subject] || []);
                     return <section className="exam-subject-saved" key={entry.subject}>
                       <div className="exam-subject-saved-head"><b>{entry.subject}</b><span>Exam date: {entry.date || exam.date}</span></div>
-                      <label className="checklist"><input type="checkbox" checked={examTopics.length > 0 && examTopics.every((topic) => chosen.has(topic.id))} onChange={(event) => setRevisionSelections((current) => ({ ...current, [exam.id]: { ...(current[exam.id] || {}), [entry.subject]: event.target.checked ? examTopics.map((topic) => topic.id) : [] } }))} />Select all topics in {entry.subject}</label>
-                      {examTopics.length ? <div className="checklist">{examTopics.map((topic) => <label key={topic.id}><input type="checkbox" checked={chosen.has(topic.id)} onChange={(event) => toggleRevisionTopic(exam.id, entry.subject, topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}</div> : <small className="small-text">No topics were selected for this subject in the Exams tab.</small>}
+                      <div className="exam-portion-row"><span className="small-text">{chosen.size} of {examTopics.length} topic(s) selected</span><button className="text-button" disabled={!examTopics.length} onClick={() => setRevisionPicker({ examId: exam.id, subject: entry.subject })}>Choose topics</button></div>
                     </section>;
                   })}
                   <div className="exam-portion-row"><span className="small-text">{totalSelected} topic(s) selected</span><button className="primary" disabled={!totalSelected} onClick={() => void scheduleExamRevisions(exam)}>Schedule selected revisions</button></div>
@@ -1454,6 +1454,36 @@ export default function App() {
           </div>
         </section>
       </div>}
+      {subjectTopicsPicker && (() => {
+        const subject = subjects.find((entry) => entry.id === subjectTopicsPicker);
+        if (!subject) return null;
+        const rows = topics.filter((topic) => topic.subject === subject.title);
+        const units = [...new Set(rows.map((topic) => topic.unit?.trim()).filter(Boolean))] as string[];
+        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSubjectTopicsPicker(null); }}>
+          <section className="syllabus-modal" role="dialog" aria-modal="true" aria-labelledby="subject-topics-title">
+            <div className="panel-head"><h3 id="subject-topics-title">{subject.title} · Syllabus</h3><button className="icon-button" aria-label="Close syllabus topics" onClick={() => setSubjectTopicsPicker(null)}>×</button></div>
+            {units.map((unit) => { const group = rows.filter((topic) => topic.unit?.trim() === unit); return <section className="exam-picker-unit" key={unit}><div className="exam-picker-unit-title"><b>{unit}</b><span className="small-text">{group.length} topic(s)</span></div>{group.map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}</section>; })}
+            {rows.filter((topic) => !topic.unit?.trim()).map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}
+            {!rows.length && <Empty text="No syllabus topics have been added for this subject." />}
+            <div className="syllabus-modal-actions"><button className="primary" onClick={() => setSubjectTopicsPicker(null)}>Done</button></div>
+          </section>
+        </div>;
+      })()}
+      {revisionPicker && (() => {
+        const exam = allExams.find((entry) => entry.id === revisionPicker.examId);
+        const examSubject = exam && getExamSubjects(exam).find((entry) => entry.subject === revisionPicker.subject);
+        const examTopics = examSubject ? examSubject.topicIds.map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic)) : [];
+        const chosen = new Set(revisionSelections[revisionPicker.examId]?.[revisionPicker.subject] || []);
+        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRevisionPicker(null); }}>
+          <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="revision-picker-title">
+            <div className="panel-head"><h3 id="revision-picker-title">Choose revision topics · {revisionPicker.subject}</h3><button className="icon-button" aria-label="Close revision topic selector" onClick={() => setRevisionPicker(null)}>×</button></div>
+            <label className="checklist"><input type="checkbox" checked={examTopics.length > 0 && examTopics.every((topic) => chosen.has(topic.id))} onChange={(event) => setRevisionSelections((current) => ({ ...current, [revisionPicker.examId]: { ...(current[revisionPicker.examId] || {}), [revisionPicker.subject]: event.target.checked ? examTopics.map((topic) => topic.id) : [] } }))} />Select all topics</label>
+            {examTopics.map((topic) => <label className="checklist" key={topic.id}><input type="checkbox" checked={chosen.has(topic.id)} onChange={(event) => toggleRevisionTopic(revisionPicker.examId, revisionPicker.subject, topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}
+            {!examTopics.length && <Empty text="No topics were selected for this subject in the Exams tab." />}
+            <div className="syllabus-modal-actions"><button className="primary" onClick={() => setRevisionPicker(null)}>Done · {chosen.size} selected</button></div>
+          </section>
+        </div>;
+      })()}
       {examPickerSubject && examPickerDraft && <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExamPickerSubject(null); }}>
         <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="exam-picker-title">
           <div className="panel-head"><h3 id="exam-picker-title">Choose portion · {examPickerSubject}</h3><button className="icon-button" aria-label="Close portion selector" onClick={() => setExamPickerSubject(null)}>×</button></div>
