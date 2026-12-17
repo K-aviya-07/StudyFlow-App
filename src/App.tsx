@@ -121,6 +121,18 @@ const getExamSubjects = (exam: Exam): ExamSubject[] => exam.subjects?.length
       topicIds: exam.topicIds || [],
       preparedTopicIds: exam.preparedTopicIds || [],
     }];
+const allPendingExamTopics = (exams: Exam[], topicMap: Map<string, StudyItem[] | StudyItem>) => exams.flatMap((exam) =>
+  getExamSubjects(exam).flatMap((subject) => {
+    const prepared = new Set(subject.preparedTopicIds || []);
+    return subject.topicIds
+      .filter((topicId) => !prepared.has(topicId))
+      .map((topicId) => {
+        const topic = topicMap.get(topicId);
+        return topic ? { exam, subject, topic: Array.isArray(topic) ? topic[0] : topic } : null;
+      })
+      .filter((entry): entry is { exam: Exam; subject: ExamSubject; topic: StudyItem } => Boolean(entry?.topic));
+  }),
+);
 const sections = [
   ["Overview", LayoutDashboard],
   ["Subjects", BookOpen],
@@ -395,6 +407,11 @@ export default function App() {
   const topics = items.filter((item) => item.type === "topic");
   const studyTasks = items.filter((item) => ["study", "revision"].includes(item.type));
   const completedTasks = studyTasks.filter((item) => item.done);
+  const pendingLearningLogs = items.filter((item) => item.type === "learning" && !item.done);
+  const pendingAdditionalTasks = items.filter((item) => item.type === "study" && !item.done);
+  const pendingRevisionTasks = items.filter((item) => item.type === "revision" && !item.done);
+  const pendingExamTopics = allPendingExamTopics(exams, topicMap);
+  const totalPendingCount = pendingLearningLogs.length + pendingAdditionalTasks.length + pendingRevisionTasks.length + pendingExamTopics.length;
   const upcomingExams = [...exams].filter((exam) => exam.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
   const allExams = [...exams].sort((a, b) => a.date.localeCompare(b.date));
   const upcomingRevisions = items
@@ -1240,7 +1257,7 @@ export default function App() {
             <section className="welcome"><div><p className="eyebrow light">A LITTLE PROGRESS EVERY DAY</p><h1>Hi{profileName.trim() ? `, ${profileName.trim().split(/\s+/)[0]}` : ""}!</h1><p>Your next step is the one that matters.</p></div><div className="welcome-icon"><GraduationCap size={54} /></div></section>
             <div className="stats">
               <Stat icon={CheckCircle2} label="Tasks completed" value={completedTasks.length} />
-              <Stat icon={Clock3} label="Tasks pending" value={studyTasks.length - completedTasks.length} />
+              <Stat icon={Clock3} label="Tasks pending" value={totalPendingCount} />
               <Stat icon={CalendarDays} label="Today's activities" value={todaysTimetableItems.length} />
               <Stat icon={Target} label="Upcoming exams" value={upcomingExams.length} />
             </div>
@@ -1410,8 +1427,27 @@ export default function App() {
           </>}
 
           {page === "Pending" && <>
-            <Panel title="Daily pending tasks"><Field label="Date"><input type="date" value={pendingDate} onChange={(event) => setPendingDate(event.target.value)} /></Field><p className="small-text">Moving a task keeps its original date and every previous scheduled date.</p>{items.filter((item) => item.date === pendingDate && !item.done && ["study", "revision", "learning"].includes(item.type)).map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.type, item.date, item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small></div><button className="text-button" onClick={() => void reschedule(item, addDays(pendingDate, 1))}>Carry forward</button><button className="check" aria-label="Mark complete" onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button><button className="icon-button" aria-label="Delete task" onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}{!items.some((item) => item.date === pendingDate && !item.done && ["study", "revision", "learning"].includes(item.type)) && <Empty text="No pending tasks for this date." />}</Panel>
-            <Panel title="Completed on this day">{items.filter((item) => item.date === pendingDate && item.done).map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: false })} onDelete={() => void deleteItem(item)} />)}</Panel>
+            <p className="small-text">Only unfinished items are shown. Completing an item removes it from its section. Original scheduled dates are preserved when you carry a task forward.</p>
+            <Panel title={`Learning log · ${pendingLearningLogs.length}`}>
+              {pendingLearningLogs.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.date, item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small></div><button className="text-button" onClick={() => void reschedule(item, addDays(item.date || today(), 1))}>Carry forward</button><button className="check" aria-label="Mark learning log complete" onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
+              {!pendingLearningLogs.length && <Empty text="No incomplete learning logs." />}
+            </Panel>
+            <Panel title={`Additional task · ${pendingAdditionalTasks.length}`}>
+              {pendingAdditionalTasks.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b><small>{[item.date, item.startTime, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small></div><button className="text-button" onClick={() => void reschedule(item, addDays(item.date || today(), 1))}>Carry forward</button><button className="check" aria-label="Mark additional task complete" onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
+              {!pendingAdditionalTasks.length && <Empty text="No incomplete additional tasks." />}
+            </Panel>
+            <Panel title={`Revision · ${pendingRevisionTasks.length}`}>
+              {pendingRevisionTasks.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b><small>{[item.examTitle, item.subject, item.date, item.examDate ? `Exam: ${item.examDate}` : ""].filter(Boolean).join(" · ")}</small></div><button className="text-button" onClick={() => void reschedule(item, addDays(item.date || today(), 1))}>Carry forward</button><button className="check" aria-label="Mark revision complete" onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
+              {!pendingRevisionTasks.length && <Empty text="No incomplete revisions." />}
+            </Panel>
+            <Panel title={`Exams · ${pendingExamTopics.length}`}>
+              {pendingExamTopics.map(({ exam, subject, topic }) => <div className="task-row" key={`${exam.id}-${subject.subject}-${topic.id}`}><div className="task-main"><b>{topic.title}</b><small>{exam.title} · {subject.subject} · Exam: {subject.date}</small></div><button className="check" aria-label={`Mark ${topic.title} prepared`} onClick={() => {
+                const prepared = new Set(subject.preparedTopicIds || []);
+                prepared.add(topic.id);
+                void updateExamSubject(exam, subject.subject, { preparedTopicIds: [...prepared] });
+              }}><CheckCircle2 size={18} /></button></div>)}
+              {!pendingExamTopics.length && <Empty text="No incomplete exam portions." />}
+            </Panel>
           </>}
 
           {page === "Exams" && <>
