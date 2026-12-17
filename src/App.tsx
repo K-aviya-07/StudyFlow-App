@@ -434,6 +434,17 @@ export default function App() {
     [items, date],
   );
   const topicMap = useMemo(() => new Map(topics.map((topic) => [topic.id, topic])), [topics]);
+  const pendingLearningItems = items.filter((item) => item.type === "learning" && !item.done);
+  const pendingAdditionalItems = items.filter((item) => item.type === "study" && item.notes === "Additional timetable task" && !item.done);
+  const pendingRevisionItems = items.filter((item) => item.type === "revision" && !item.done);
+  const pendingExamItems = allExams.flatMap((exam) =>
+    getExamSubjects(exam).flatMap((entry) =>
+      entry.topicIds
+        .filter((topicId) => !entry.preparedTopicIds.includes(topicId) && topicMap.has(topicId))
+        .map((topicId) => ({ key: `${exam.id}::${entry.subject}::${topicId}`, exam, subject: entry.subject, topic: topicMap.get(topicId)! })),
+    ),
+  );
+  const pendingTasksCount = pendingLearningItems.length + pendingAdditionalItems.length + additionalTasks.length + pendingRevisionItems.length + pendingExamItems.length;
 
   async function authenticate(event: React.FormEvent) {
     event.preventDefault();
@@ -1240,7 +1251,7 @@ export default function App() {
             <section className="welcome"><div><p className="eyebrow light">A LITTLE PROGRESS EVERY DAY</p><h1>Hi{profileName.trim() ? `, ${profileName.trim().split(/\s+/)[0]}` : ""}!</h1><p>Your next step is the one that matters.</p></div><div className="welcome-icon"><GraduationCap size={54} /></div></section>
             <div className="stats">
               <Stat icon={CheckCircle2} label="Tasks completed" value={completedTasks.length} />
-              <Stat icon={Clock3} label="Tasks pending" value={studyTasks.length - completedTasks.length} />
+              <Stat icon={Clock3} label="Tasks pending" value={pendingTasksCount} />
               <Stat icon={CalendarDays} label="Today's activities" value={todaysTimetableItems.length} />
               <Stat icon={Target} label="Upcoming exams" value={upcomingExams.length} />
             </div>
@@ -1410,8 +1421,24 @@ export default function App() {
           </>}
 
           {page === "Pending" && <>
-            <Panel title="Daily pending tasks"><Field label="Date"><input type="date" value={pendingDate} onChange={(event) => setPendingDate(event.target.value)} /></Field><p className="small-text">Moving a task keeps its original date and every previous scheduled date.</p>{items.filter((item) => item.date === pendingDate && !item.done && ["study", "revision", "learning"].includes(item.type)).map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.type, item.date, item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small></div><button className="text-button" onClick={() => void reschedule(item, addDays(pendingDate, 1))}>Carry forward</button><button className="check" aria-label="Mark complete" onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button><button className="icon-button" aria-label="Delete task" onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}{!items.some((item) => item.date === pendingDate && !item.done && ["study", "revision", "learning"].includes(item.type)) && <Empty text="No pending tasks for this date." />}</Panel>
-            <Panel title="Completed on this day">{items.filter((item) => item.date === pendingDate && item.done).map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: false })} onDelete={() => void deleteItem(item)} />)}</Panel>
+            <p className="small-text">Only incomplete item names are shown. Mark an item complete on its original page and it will disappear here; the Overview count updates automatically.</p>
+            <Panel title={`Learning log · ${pendingLearningItems.length}`}>
+              {pendingLearningItems.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b></div><button className="check" aria-label={`Mark ${item.title} complete`} onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
+              {!pendingLearningItems.length && <Empty text="No incomplete learning logs." />}
+            </Panel>
+            <Panel title={`Additional task · ${pendingAdditionalItems.length + additionalTasks.length}`}>
+              {pendingAdditionalItems.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b></div><button className="check" aria-label={`Mark ${item.title} complete`} onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
+              {additionalTasks.map((task) => <div className="task-row" key={task.id}><div className="task-main"><b>{task.title}</b></div><button className="text-button" onClick={() => setAdditionalTasks((current) => current.filter((entry) => entry.id !== task.id))}>Remove</button></div>)}
+              {!pendingAdditionalItems.length && !additionalTasks.length && <Empty text="No incomplete additional tasks." />}
+            </Panel>
+            <Panel title={`Revision · ${pendingRevisionItems.length}`}>
+              {pendingRevisionItems.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b></div><button className="check" aria-label={`Mark ${item.title} complete`} onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
+              {!pendingRevisionItems.length && <Empty text="No incomplete revisions." />}
+            </Panel>
+            <Panel title={`Exams · ${pendingExamItems.length}`}>
+              {pendingExamItems.map(({ key, exam, subject, topic }) => <div className="task-row" key={key}><div className="task-main"><b>{topic.title}</b></div><button className="check" aria-label={`Mark ${topic.title} prepared for ${exam.title}`} onClick={() => void setExamPrepared(exam, subject, topic.id, true)}><CheckCircle2 size={18} /></button></div>)}
+              {!pendingExamItems.length && <Empty text="No incomplete exam preparation items." />}
+            </Panel>
           </>}
 
           {page === "Exams" && <>
