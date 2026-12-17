@@ -1553,14 +1553,25 @@ function ExamSubjectProgress({ examSubject, topics, onDateChange, onTimeChange, 
   onTimeChange: (time: string) => void;
 }) {
   const linked = examSubject.topicIds.map((id) => topics.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
+  const [showTopics, setShowTopics] = useState(false);
   const prepared = new Set(examSubject.preparedTopicIds);
   const done = linked.filter((topic) => prepared.has(topic.id)).length;
-  return <section className="exam-subject-saved">
-    <div className="exam-subject-saved-head"><b>{examSubject.subject}</b><span>{examSubject.date} {examSubject.time}</span></div>
-    <div className="exam-subject-saved-fields"><label className="compact-field">Exam date<input aria-label={`${examSubject.subject} exam date`} type="date" value={examSubject.date} onChange={(event) => onDateChange(event.target.value)} /></label><label className="compact-field">Time<input aria-label={`${examSubject.subject} exam time`} type="time" value={examSubject.time} onChange={(event) => onTimeChange(event.target.value)} /></label></div>
-    <ProgressRow label={`${examSubject.subject} preparation`} done={done} total={linked.length} />
-    {linked.length > 0
-      ? <div className="checklist">{linked.map((topic) => <label key={topic.id}><input type="checkbox" checked={prepared.has(topic.id)} onChange={(event) => onToggle(topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}</div>
-      : <small className="small-text">No syllabus topics are selected for this subject.</small>}
-  </section>;
+  return <>
+    <section className="exam-subject-saved">
+      <div className="exam-subject-saved-head"><b>{examSubject.subject}</b><span>{examSubject.date} {examSubject.time}</span></div>
+      <div className="exam-subject-saved-fields"><label className="compact-field">Exam date<input aria-label={`${examSubject.subject} exam date`} type="date" value={examSubject.date} onChange={(event) => onDateChange(event.target.value)} /></label><label className="compact-field">Time<input aria-label={`${examSubject.subject} exam time`} type="time" value={examSubject.time} onChange={(event) => onTimeChange(event.target.value)} /></label></div>
+      <ProgressRow label={`${examSubject.subject} preparation`} done={done} total={linked.length} />
+      {linked.length > 0
+        ? <div className="exam-portion-row"><span className="small-text">{linked.length} selected topic(s) · {done} prepared</span><button type="button" className="text-button" onClick={() => setShowTopics(true)}>View selected topics</button></div>
+        : <small className="small-text">No syllabus topics are selected for this subject.</small>}
+    </section>
+    {showTopics && <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowTopics(false); }}>
+      <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby={`exam-calendar-topics-${examSubject.subject.replace(/\\s+/g, "-")}`}>
+        <div className="panel-head"><h3 id={`exam-calendar-topics-${examSubject.subject.replace(/\\s+/g, "-")}`}>{examSubject.subject} · Selected exam topics</h3><button className="icon-button" aria-label="Close selected topics" onClick={() => setShowTopics(false)}>×</button></div>
+        <p className="small-text">Mark topics as prepared as you complete your exam preparation.</p>
+        {linked.map((topic) => <label className="checklist" key={topic.id}><input type="checkbox" checked={prepared.has(topic.id)} onChange={(event) => onToggle(topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}
+        <div className="syllabus-modal-actions"><button className="primary" onClick={() => setShowTopics(false)}>Done · {done}/{linked.length} prepared</button></div>
+      </section>
+    </div>}
+  </>;
 }
