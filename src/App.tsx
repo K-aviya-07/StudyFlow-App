@@ -35,7 +35,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { auth, configured, db } from "./firebase";
+import { auth, authPersistenceReady, configured, db } from "./firebase";
 import { createSequentialStudyPlan, getUnscheduledLearningLogs } from "./planner";
 import { parseSyllabusText } from "./syllabus";
 
@@ -181,25 +181,42 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!auth) return;
-    return onAuthStateChanged(auth, (nextUser) => {
-      setCloudUser(nextUser);
+    if (!auth) {
       setAuthReady(true);
-      if (nextUser) setOffline(false);
-      if (nextUser && db) {
-        const profile = doc(db, "users", nextUser.uid, "profiles", "main");
-        void getDoc(profile)
-          .then((snapshot) => {
-            if (!snapshot.exists()) {
-              return setDoc(profile, {
-                email: nextUser.email || "",
-                createdAt: Date.now(),
-              });
-            }
-          })
-          .catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not load your profile."));
-      }
-    });
+      return;
+    }
+    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
+    void authPersistenceReady
+      .then(() => {
+        if (cancelled) return;
+        unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+          setCloudUser(nextUser);
+          setAuthReady(true);
+          if (nextUser) setOffline(false);
+          if (nextUser && db) {
+            const profile = doc(db, "users", nextUser.uid, "profiles", "main");
+            void getDoc(profile)
+              .then((snapshot) => {
+                if (!snapshot.exists()) {
+                  return setDoc(profile, {
+                    email: nextUser.email || "",
+                    createdAt: Date.now(),
+                  });
+                }
+              })
+              .catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not load your profile."));
+          }
+        });
+      })
+      .catch((error: unknown) => {
+        setAuthReady(true);
+        notify(error instanceof Error ? error.message : "Could not initialize sign-in.");
+      });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, []);
 
   useEffect(() => {
