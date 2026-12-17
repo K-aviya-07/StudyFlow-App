@@ -60,6 +60,9 @@ type StudyItem = {
   createdAt?: number;
   originalDate?: string;
   previousDates?: string[];
+  examId?: string;
+  examTitle?: string;
+  examDate?: string;
 };
 type Exam = {
   id: string;
