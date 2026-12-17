@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { browserSessionPersistence, getAuth, setPersistence } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 // Public Firebase web configuration for the shared StudyFlow service.
@@ -21,4 +21,9 @@ export const configured = Boolean(
 );
 const app = configured ? initializeApp(config) : null;
 export const auth = app ? getAuth(app) : null;
+// Keep sign-in only for this browser tab session. Closing the tab/browser
+// clears the session; the user must sign in again when opening StudyFlow.
+export const authPersistenceReady = auth
+  ? setPersistence(auth, browserSessionPersistence)
+  : Promise.resolve();
 export const db = app ? getFirestore(app) : null;
