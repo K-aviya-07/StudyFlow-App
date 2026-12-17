@@ -128,7 +128,7 @@ const allPendingExamTopics = (exams: Exam[], topicMap: Map<string, StudyItem[] |
       .filter((topicId) => !prepared.has(topicId))
       .map((topicId) => {
         const topic = topicMap.get(topicId);
-        return topic ? { exam, subject, topic: Array.isArray(topic) ? topic[0] : topic } : null;
+        return topic ? { exam, subject, topic } : null;
       })
       .filter((entry): entry is { exam: Exam; subject: ExamSubject; topic: StudyItem } => Boolean(entry?.topic));
   }),
@@ -408,7 +408,7 @@ export default function App() {
   const studyTasks = items.filter((item) => ["study", "revision"].includes(item.type));
   const completedTasks = studyTasks.filter((item) => item.done);
   const pendingLearningLogs = items.filter((item) => item.type === "learning" && !item.done);
-  const pendingAdditionalTasks = items.filter((item) => item.type === "study" && !item.done);
+  const pendingAdditionalTasks = items.filter((item) => item.type === "study" && item.notes === "Additional timetable task" && !item.done);
   const pendingRevisionTasks = items.filter((item) => item.type === "revision" && !item.done);
   const pendingExamTopics = allPendingExamTopics(exams, topicMap);
   const totalPendingCount = pendingLearningLogs.length + pendingAdditionalTasks.length + pendingRevisionTasks.length + pendingExamTopics.length;
