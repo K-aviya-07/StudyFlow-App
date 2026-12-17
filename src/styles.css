@@ -920,3 +920,35 @@ footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Password visibility control on the sign-in form */
+.auth-card .password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.auth-card .password-input-wrap input {
+  padding-right: 46px;
+}
+.auth-card .password-toggle {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a6b6cd;
+  cursor: pointer;
+}
+.auth-card .password-toggle:hover {
+  background: #1b2b42;
+  color: #e5eefc;
+}
+.auth-card .password-toggle:focus-visible {
+  outline: 2px solid #4a91ff;
+  outline-offset: 2px;
+}
