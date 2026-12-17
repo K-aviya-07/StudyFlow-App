@@ -399,13 +399,32 @@ export default function App() {
   const allExams = [...exams].sort((a, b) => a.date.localeCompare(b.date));
   const upcomingRevisions = items
     .filter((item) => item.type === "revision" && !item.done && item.date && item.date >= today())
-    .sort((a, b) => (a.date || "").localeCompare(b.date || ""))
-    .slice(0, 4);
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  const upcomingRevisionGroups = (() => {
+    const groups = new Map<string, StudyItem[]>();
+    upcomingRevisions.forEach((item) => {
+      const key = `${item.date || ""}::${item.examId || item.examTitle || "General"}`;
+      groups.set(key, [...(groups.get(key) || []), item]);
+    });
+    return [...groups.entries()].slice(0, 4).map(([key, group]) => ({
+      key,
+      date: group[0].date || "",
+      examTitle: group[0].examTitle || "Revision",
+      subjects: [...new Set(group.map((item) => item.subject).filter((subject): subject is string => Boolean(subject)))],
+    }));
+  })();
   const recentLearning = items
     .filter((item) => item.type === "learning")
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
     .slice(0, 4);
-  const todaysTasks = items.filter((item) => item.date === today() && ["study", "revision", "learning"].includes(item.type));
+  const todaysTimetableItems = items.filter((item) =>
+    item.date === today() && Boolean(item.startTime) && ["study", "learning"].includes(item.type),
+  );
+  const todaysFocusSubjects = [...new Set(todaysTimetableItems
+    .filter((item) => item.notes !== "Additional timetable task")
+    .map((item) => item.subject?.trim())
+    .filter((subject): subject is string => Boolean(subject)))];
+  const todaysAdditionalTasks = todaysTimetableItems.filter((item) => item.notes === "Additional timetable task");
   const scheduled = useMemo(
     () =>
       items
@@ -1222,12 +1241,14 @@ export default function App() {
             <div className="stats">
               <Stat icon={CheckCircle2} label="Tasks completed" value={completedTasks.length} />
               <Stat icon={Clock3} label="Tasks pending" value={studyTasks.length - completedTasks.length} />
-              <Stat icon={CalendarDays} label="Today's activities" value={todaysTasks.length} />
+              <Stat icon={CalendarDays} label="Today's activities" value={todaysTimetableItems.length} />
               <Stat icon={Target} label="Upcoming exams" value={upcomingExams.length} />
             </div>
             <div className="grid-two">
               <Panel title="Today's focus" action={() => setPage("Timetable")} actionText="Open timetable">
-                {todaysTasks.length ? todaysTasks.map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} />) : <Empty text="Your day is open. Add a study task to get started." />}
+                {todaysFocusSubjects.map((subject) => <div className="exam-subject-saved-head" key={subject}><b>{subject}</b><span>Subject</span></div>)}
+                {todaysAdditionalTasks.map((item) => <div className="exam-subject-saved-head" key={item.id}><b>{item.title}</b><span>Additional task</span></div>)}
+                {!todaysFocusSubjects.length && !todaysAdditionalTasks.length && <Empty text="No timetable activities have been generated for today." />}
               </Panel>
               <Panel title="Upcoming examinations" action={() => setPage("Exams")} actionText="Manage">
                 {upcomingExams.slice(0, 4).map((exam) => <ExamSummary key={exam.id} exam={exam} topicMap={topicMap} />)}
@@ -1236,8 +1257,11 @@ export default function App() {
             </div>
             <div className="grid-two">
               <Panel title="Upcoming revisions" action={() => setPage("Revisions")} actionText="View history">
-                {upcomingRevisions.map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: true })} onDelete={() => void deleteItem(item)} />)}
-                {!upcomingRevisions.length && <Empty text="No revisions are scheduled." />}
+                {upcomingRevisionGroups.map((group) => <div className="exam-subject-saved" key={group.key}>
+                  <div className="exam-subject-saved-head"><b>{group.examTitle}</b><span>{group.date}</span></div>
+                  <p className="small-text">{group.subjects.length ? group.subjects.join(" · ") : "No subject specified"}</p>
+                </div>)}
+                {!upcomingRevisionGroups.length && <Empty text="No revisions are scheduled." />}
               </Panel>
               <Panel title="Recent learning" action={() => setPage("Learning log")} actionText="View history">
                 {recentLearning.map((item) => <Task key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} />)}
