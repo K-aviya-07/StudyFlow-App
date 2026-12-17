@@ -178,6 +178,8 @@ export default function App() {
   const [examSubjectDrafts, setExamSubjectDrafts] = useState<Record<string, ExamSubjectDraft>>({});
   const [examPickerSubject, setExamPickerSubject] = useState<string | null>(null);
   const [pendingDate, setPendingDate] = useState(today());
+  const [revisionDates, setRevisionDates] = useState<Record<string, string>>({});
+  const [revisionSelections, setRevisionSelections] = useState<Record<string, Record<string, string[]>>>({});
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
@@ -716,6 +718,51 @@ export default function App() {
     }
   }
 
+  function toggleRevisionTopic(examId: string, subject: string, topicId: string, checked: boolean) {
+    setRevisionSelections((current) => {
+      const examSelection = current[examId] || {};
+      const selected = new Set(examSelection[subject] || []);
+      if (checked) selected.add(topicId);
+      else selected.delete(topicId);
+      return { ...current, [examId]: { ...examSelection, [subject]: [...selected] } };
+    });
+  }
+
+  async function scheduleExamRevisions(exam: Exam) {
+    const selectedBySubject = revisionSelections[exam.id] || {};
+    const revisionDate = revisionDates[exam.id] || today();
+    const chosen = getExamSubjects(exam).flatMap((entry) =>
+      (selectedBySubject[entry.subject] || []).map((topicId) => ({ entry, topicId })),
+    );
+    if (!chosen.length) {
+      notify("Choose at least one subject topic to schedule.");
+      return;
+    }
+    try {
+      for (const { entry, topicId } of chosen) {
+        const topic = topicMap.get(topicId);
+        if (!topic) continue;
+        await addItem({
+          type: "revision",
+          title: topic.title,
+          subject: entry.subject,
+          topicId,
+          examId: exam.id,
+          examTitle: exam.title,
+          examDate: entry.date || exam.date,
+          date: revisionDate,
+          duration: Number(topic.duration) || 45,
+          done: false,
+          createdAt: Date.now(),
+        });
+      }
+      setRevisionSelections((current) => ({ ...current, [exam.id]: {} }));
+      notify(`Scheduled ${chosen.length} revision topic(s) for ${revisionDate}.`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not schedule these revisions.");
+    }
+  }
+
   async function saveLearningLog() {
     const topic = topicMap.get(learningTopicId);
     if (!learningSubject || !topic || topic.subject !== learningSubject) {
@@ -1251,8 +1298,62 @@ export default function App() {
           </>}
 
           {page === "Revisions" && <>
-            <Panel title="Schedule a revision"><div className="form-grid"><Field label="Topic"><select value={selectedTopic} onChange={(event) => setSelectedTopic(event.target.value)}><option value="">Choose a topic</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.subject} · {topic.title}</option>)}</select></Field><Field label="Revision date"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field><Field label="Duration (minutes)"><input type="number" min="5" value={duration} onChange={(event) => setDuration(Number(event.target.value))} /></Field><Field label="Starting time"><input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></Field><button className="primary align-end" onClick={() => void saveActivity("revision")}>Schedule revision</button></div></Panel>
-            <Panel title="Revision history">{items.filter((item) => item.type === "revision").sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((item) => <ScheduleRow key={item.id} item={item} onToggle={() => void updateItem(item.id, { done: !item.done })} onDelete={() => void deleteItem(item)} onReschedule={(nextDate, time) => void reschedule(item, nextDate, time)} />)}{!items.some((item) => item.type === "revision") && <Empty text="Schedule a topic revision to begin your revision history." />}</Panel>
+            <Panel title="Plan revisions from your examinations">
+              <p className="small-text">Each examination appears with its subjects and exam dates. Choose a revision date, then select the subjects and only the topics you included for that examination.</p>
+              {allExams.map((exam) => {
+                const examSubjects = getExamSubjects(exam);
+                const selected = revisionSelections[exam.id] || {};
+                const totalSelected = Object.values(selected).reduce((sum, ids) => sum + ids.length, 0);
+                return <section className="exam-card" key={exam.id}>
+                  <div className="exam-row">
+                    <div className="date-box"><b>{new Date(`${exam.date}T00:00:00`).getDate()}</b><small>{new Date(`${exam.date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}</small></div>
+                    <div className="exam-details"><b>{exam.title}</b><small>{examSubjects.length} subject(s) · Exam schedule</small></div>
+                  </div>
+                  <div className="form-grid">
+                    <Field label="Revision date"><input type="date" min={today()} value={revisionDates[exam.id] || today()} onChange={(event) => setRevisionDates((current) => ({ ...current, [exam.id]: event.target.value }))} /></Field>
+                  </div>
+                  {examSubjects.map((entry) => {
+                    const examTopics = entry.topicIds.map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
+                    const chosen = new Set(selected[entry.subject] || []);
+                    return <section className="exam-subject-saved" key={entry.subject}>
+                      <div className="exam-subject-saved-head"><b>{entry.subject}</b><span>Exam date: {entry.date || exam.date}</span></div>
+                      <label className="checklist"><input type="checkbox" checked={examTopics.length > 0 && examTopics.every((topic) => chosen.has(topic.id))} onChange={(event) => setRevisionSelections((current) => ({ ...current, [exam.id]: { ...(current[exam.id] || {}), [entry.subject]: event.target.checked ? examTopics.map((topic) => topic.id) : [] } }))} />Select all topics in {entry.subject}</label>
+                      {examTopics.length ? <div className="checklist">{examTopics.map((topic) => <label key={topic.id}><input type="checkbox" checked={chosen.has(topic.id)} onChange={(event) => toggleRevisionTopic(exam.id, entry.subject, topic.id, event.target.checked)} />{topic.unit ? `${topic.unit} · ` : ""}{topic.title}</label>)}</div> : <small className="small-text">No topics were selected for this subject in the Exams tab.</small>}
+                    </section>;
+                  })}
+                  <div className="exam-portion-row"><span className="small-text">{totalSelected} topic(s) selected</span><button className="primary" disabled={!totalSelected} onClick={() => void scheduleExamRevisions(exam)}>Schedule selected revisions</button></div>
+                </section>;
+              })}
+              {!allExams.length && <Empty text="Add an examination in the Exams tab first. It will appear here with its selected syllabus topics." />}
+            </Panel>
+            <Panel title="Revision progress by date">
+              {(() => {
+                const revisionItems = items.filter((item) => item.type === "revision").sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+                const groups = new Map<string, StudyItem[]>();
+                revisionItems.forEach((item) => {
+                  const key = `${item.date || ""}::${item.examId || item.examTitle || "General"}`;
+                  groups.set(key, [...(groups.get(key) || []), item]);
+                });
+                return [...groups.entries()].map(([key, group]) => {
+                  const [revisionDate] = key.split("::");
+                  const allDone = group.length > 0 && group.every((item) => item.done);
+                  const subjectsInGroup = [...new Set(group.map((item) => item.subject || "Other"))];
+                  return <section className="exam-card" key={key}>
+                    <div className="exam-subject-saved-head"><b>{revisionDate}</b><span>{group[0].examTitle || "Revision"} · {group.filter((item) => item.done).length}/{group.length} completed</span></div>
+                    <div className="exam-portion-row"><label><input type="checkbox" checked={allDone} onChange={(event) => void Promise.all(group.map((item) => updateItem(item.id, { done: event.target.checked })))} />Mark this whole date completed</label></div>
+                    {subjectsInGroup.map((subject) => {
+                      const subjectItems = group.filter((item) => (item.subject || "Other") === subject);
+                      const subjectDone = subjectItems.every((item) => item.done);
+                      return <section className="exam-subject-saved" key={subject}>
+                        <div className="exam-portion-row"><label><input type="checkbox" checked={subjectDone} onChange={(event) => void Promise.all(subjectItems.map((item) => updateItem(item.id, { done: event.target.checked })))} /><b>{subject}</b></label><span className="small-text">{subjectItems.filter((item) => item.done).length}/{subjectItems.length} topics</span></div>
+                        {subjectItems.map((item) => <div className={item.done ? "task-row done" : "task-row"} key={item.id}><button className="check" aria-label={item.done ? "Mark topic incomplete" : "Mark topic complete"} onClick={() => void updateItem(item.id, { done: !item.done })}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{item.examTitle || "Revision"} · Exam: {item.examDate || "—"}</small></div><button className="icon-button" aria-label={`Delete ${item.title} revision`} onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}
+                      </section>;
+                    })}
+                  </section>;
+                });
+              })()}
+              {!items.some((item) => item.type === "revision") && <Empty text="Your scheduled revision dates and completed topics will appear here." />}
+            </Panel>
           </>}
 
           {page === "Pending" && <>
