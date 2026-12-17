@@ -5,6 +5,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile,
   type User,
 } from "firebase/auth";
 import {
@@ -126,6 +127,7 @@ const sections = [
   ["Pending", Clock3],
   ["Exams", Target],
   ["Analytics", Clock3],
+  ["Settings", Settings],
 ] as const;
 const localItemsKey = "studyflow-local-items";
 const localExamsKey = "studyflow-local-exams";
@@ -140,6 +142,9 @@ export default function App() {
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [signupName, setSignupName] = useState("");
+  const [profileName, setProfileName] = useState(() => localStorage.getItem("studyflow-profile-name") || "");
+  const [theme, setTheme] = useState<"dark" | "light">(() => localStorage.getItem("studyflow-theme") === "light" ? "light" : "dark");
   const [showPassword, setShowPassword] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -175,6 +180,11 @@ export default function App() {
   const [pendingDate, setPendingDate] = useState(today());
   const [generating, setGenerating] = useState(false);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("studyflow-theme", theme);
+  }, [theme]);
+
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 3000);
@@ -192,14 +202,19 @@ export default function App() {
         if (cancelled) return;
         unsubscribe = onAuthStateChanged(auth, (nextUser) => {
           setCloudUser(nextUser);
+          setProfileName(nextUser?.displayName || "");
           setAuthReady(true);
           if (nextUser) setOffline(false);
           if (nextUser && db) {
             const profile = doc(db, "users", nextUser.uid, "profiles", "main");
             void getDoc(profile)
               .then((snapshot) => {
-                if (!snapshot.exists()) {
+                if (snapshot.exists()) {
+                  const savedName = String(snapshot.data().name || "");
+                  if (savedName && !nextUser.displayName) setProfileName(savedName);
+                } else {
                   return setDoc(profile, {
+                    name: nextUser.displayName || "",
                     email: nextUser.email || "",
                     createdAt: Date.now(),
                   });
@@ -401,8 +416,18 @@ export default function App() {
     }
     setBusy(true);
     try {
-      if (authMode === "signup") await createUserWithEmailAndPassword(auth, email, password);
-      else await signInWithEmailAndPassword(auth, email, password);
+      if (authMode === "signup") {
+        const name = signupName.trim();
+        if (!name) throw new Error("Enter your name to create your account.");
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateProfile(credential.user, { displayName: name });
+        setProfileName(name);
+        if (db) await setDoc(doc(db, "users", credential.user.uid, "profiles", "main"), {
+          name, email: credential.user.email || email.trim(), createdAt: Date.now(),
+        }, { merge: true });
+      } else {
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+      }
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Could not authenticate.");
     } finally {
@@ -935,6 +960,24 @@ export default function App() {
     await updateExamSubject(exam, subjectName, { preparedTopicIds: [...preparedTopicIds] });
   }
 
+  async function saveProfile() {
+    const name = profileName.trim();
+    if (!name) { notify("Enter your name first."); return; }
+    try {
+      if (offline || user?.uid === "local-device") {
+        localStorage.setItem("studyflow-profile-name", name);
+      } else {
+        if (!auth?.currentUser || !db) throw new Error("Your profile could not be saved right now.");
+        await updateProfile(auth.currentUser, { displayName: name });
+        await setDoc(doc(db, "users", auth.currentUser.uid, "profiles", "main"), {
+          name, email: auth.currentUser.email || "", updatedAt: Date.now(),
+        }, { merge: true });
+        setCloudUser({ ...auth.currentUser });
+      }
+      notify("Profile updated.");
+    } catch (error) { notify(error instanceof Error ? error.message : "Could not save your profile."); }
+  }
+
   async function signOutApp() {
     if (offline) {
       setOffline(false);
@@ -1075,6 +1118,7 @@ export default function App() {
           <h1>StudyFlow</h1>
           <p className="muted">Make every study session count.</p>
           <form onSubmit={authenticate}>
+            {authMode === "signup" && <label>Your name<input type="text" value={signupName} onChange={(event) => setSignupName(event.target.value)} placeholder="Enter your name" autoComplete="name" maxLength={60} required /></label>}
             <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
             <label className="password-field">Password<div className="password-input-wrap"><input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} required autoComplete={authMode === "login" ? "current-password" : "new-password"} /><button className="password-toggle" type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
             <button className="primary full" disabled={busy}>{busy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}</button>
@@ -1109,10 +1153,9 @@ export default function App() {
     <div className="app-shell">
       <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
         <div className="brand"><div className="brand-mark small">S</div><span>StudyFlow</span><button className="icon-button close-mobile" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
-        <div className="profile"><div className="avatar">{(user.email || "S")[0].toUpperCase()}</div><div><b>{user.email?.split("@")[0]}</b><small>{offline ? "Offline workspace" : "My study space"}</small></div></div>
+        <div className="profile"><div className="avatar">{(profileName || (user.email || "S"))[0].toUpperCase()}</div><div><b>{profileName || user.email?.split("@")[0]}</b><small>{offline ? "Offline workspace" : "My study space"}</small></div></div>
         <nav>{sections.map(([name, Icon]) => <button key={name} className={page === name ? "nav-item active" : "nav-item"} onClick={() => { setPage(name); setMobileOpen(false); }}><Icon size={18} />{name}</button>)}</nav>
         <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => void requestReminders()}><Settings size={18} />Enable reminders</button>
           <button className="nav-item" onClick={() => void signOutApp()}><LogOut size={18} />Sign out</button>
           <small>StudyFlow · Stay consistent</small>
         </div>
@@ -1121,7 +1164,7 @@ export default function App() {
         <header className="topbar"><button className="icon-button menu-button" onClick={() => setMobileOpen(true)}><Menu /></button><div><span className="eyebrow">STUDY SPACE</span><h2>{page}</h2></div><div className="top-date">{new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</div></header>
         <div className="content">
           {page === "Overview" && <>
-            <section className="welcome"><div><p className="eyebrow light">A LITTLE PROGRESS EVERY DAY</p><h1>Welcome back!</h1><p>Your next step is the one that matters.</p></div><div className="welcome-icon"><GraduationCap size={54} /></div></section>
+            <section className="welcome"><div><p className="eyebrow light">A LITTLE PROGRESS EVERY DAY</p><h1>Hi{profileName.trim() ? `, ${profileName.trim().split(/\s+/)[0]}` : ""}!</h1><p>Your next step is the one that matters.</p></div><div className="welcome-icon"><GraduationCap size={54} /></div></section>
             <div className="stats">
               <Stat icon={CheckCircle2} label="Tasks completed" value={completedTasks.length} />
               <Stat icon={Clock3} label="Tasks pending" value={studyTasks.length - completedTasks.length} />
@@ -1264,6 +1307,27 @@ export default function App() {
             })}{!allExams.length && <Empty text="Your examinations will appear here." />}</Panel>
           </>}
 
+          {page === "Settings" && <>
+            <Panel title="Profile">
+              <p className="small-text">Keep your StudyFlow profile up to date. Your name appears in your welcome message and profile card.</p>
+              <form className="form-grid" onSubmit={(event) => { event.preventDefault(); void saveProfile(); }}>
+                <Field label="Your name"><input type="text" value={profileName} onChange={(event) => setProfileName(event.target.value)} placeholder="Enter your name" maxLength={60} required /></Field>
+                <Field label="Email address"><input type="email" value={user.email || ""} readOnly /></Field>
+                <button className="primary align-end">Save profile</button>
+              </form>
+            </Panel>
+            <Panel title="Appearance">
+              <p className="small-text">Choose the look that feels comfortable for your study sessions.</p>
+              <div className="settings-choice-row">
+                <button type="button" className={theme === "light" ? "theme-choice selected" : "theme-choice"} onClick={() => setTheme("light")}><span className="theme-preview light-preview" /><span><b>Light mode</b><small>Bright and clear</small></span>{theme === "light" && <CheckCircle2 size={18} />}</button>
+                <button type="button" className={theme === "dark" ? "theme-choice selected" : "theme-choice"} onClick={() => setTheme("dark")}><span className="theme-preview dark-preview" /><span><b>Dark mode</b><small>Easy on the eyes</small></span>{theme === "dark" && <CheckCircle2 size={18} />}</button>
+              </div>
+            </Panel>
+            <Panel title="Reminders">
+              <p className="small-text">Receive browser notifications for scheduled study and revision sessions. Reminders are checked while StudyFlow is open.</p>
+              <div className="settings-reminder-row"><div><b>Browser notifications</b><small>{typeof Notification === "undefined" ? "Not supported in this browser" : Notification.permission === "granted" ? "Enabled" : Notification.permission === "denied" ? "Blocked in browser settings" : "Not enabled yet"}</small></div><button type="button" className="primary" disabled={typeof Notification === "undefined" || Notification.permission === "denied"} onClick={() => void requestReminders()}>{typeof Notification !== "undefined" && Notification.permission === "granted" ? "Check permission" : "Enable reminders"}</button></div>
+            </Panel>
+          </>}
           {page === "Analytics" && <>
             <div className="stats"><Stat icon={CheckCircle2} label="Topics complete" value={topics.filter((topic) => topic.done).length} /><Stat icon={Clock3} label="Study minutes logged" value={totalTopicMinutes} /><Stat icon={BookOpen} label="Subjects" value={subjects.length} /><Stat icon={Repeat2} label="Revisions complete" value={items.filter((item) => item.type === "revision" && item.done).length} /></div>
             <Panel title="Subject and unit progress">{subjectsWithTopics.map((entry) => {const subjectTopics = topics.filter((topic) => topic.subject === entry.title); return <div key={entry.id}><ProgressRow label={entry.title} done={subjectTopics.filter((topic) => topic.done).length} total={subjectTopics.length} />{[...new Set(subjectTopics.map((topic) => topic.unit).filter(Boolean))].map((unit) => {const rows = subjectTopics.filter((topic) => topic.unit === unit); return <ProgressRow key={`${entry.id}-${unit}`} label={`↳ ${unit}`} done={rows.filter((topic) => topic.done).length} total={rows.length} />;})}</div>;})}{!subjectsWithTopics.length && <Empty text="Add topics to see academic progress." />}</Panel>
