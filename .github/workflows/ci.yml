@@ -1,7 +1,7 @@
 name: StudyFlow CI
 on:
   push:
-    branches: [main]
+    branches: [main, k]
   pull_request:
     branches: [main]
 jobs:
