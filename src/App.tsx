@@ -101,11 +101,6 @@ const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
-const addDays = (value: string, count: number) => {
-  const date = new Date(`${value}T12:00:00`);
-  date.setDate(date.getDate() + count);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
 const isValidDate = (value: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);
@@ -163,8 +158,7 @@ export default function App() {
   const [reviewingDraftId, setReviewingDraftId] = useState<string | null>(null);
   const [semesterCount, setSemesterCount] = useState(1);
   const [currentSemester, setCurrentSemester] = useState(1);
-  const [duration, setDuration] = useState(45);
-  const [selectedTopic, setSelectedTopic] = useState("");
+  const [, setSelectedTopic] = useState("");
   const [learningSubject, setLearningSubject] = useState("");
   const [learningTopicId, setLearningTopicId] = useState("");
   const [learningDuration, setLearningDuration] = useState(45);
@@ -180,7 +174,6 @@ export default function App() {
   const [examTitle, setExamTitle] = useState("");
   const [examSubjectDrafts, setExamSubjectDrafts] = useState<Record<string, ExamSubjectDraft>>({});
   const [examPickerSubject, setExamPickerSubject] = useState<string | null>(null);
-  const [pendingDate, setPendingDate] = useState(today());
   const [revisionDates, setRevisionDates] = useState<Record<string, string>>({});
   const [revisionSelections, setRevisionSelections] = useState<Record<string, Record<string, string[]>>>({});
   const [revisionPicker, setRevisionPicker] = useState<{ examId: string; subject: string } | null>(null);
@@ -520,11 +513,6 @@ export default function App() {
     }
   }
 
-  async function toggleTopicGroup(topicsInGroup: StudyItem[]) {
-    const markDone = topicsInGroup.some((topic) => !topic.done);
-    await Promise.all(topicsInGroup.map((topic) => updateItem(topic.id, { done: markDone })));
-  }
-
   async function deleteItem(item: StudyItem) {
     if (!user || !window.confirm(`Delete “${item.title}”? This cannot be undone.`)) return;
     try {
@@ -724,37 +712,6 @@ export default function App() {
     }
   }
 
-  async function saveActivity(type: "study" | "revision") {
-    const topic = topicMap.get(selectedTopic);
-    if (!topic) {
-      notify("Select a syllabus topic.");
-      return;
-    }
-    if (!date || !Number.isFinite(duration) || duration < 5) {
-      notify("Choose a date and a duration of at least five minutes.");
-      return;
-    }
-    try {
-      await addItem({
-        type,
-        title: topic.title,
-        subject: topic.subject,
-        topicId: topic.id,
-        ...(type === "study" ? { sourceTopicId: topic.id } : {}),
-        date,
-        duration,
-        notes: notes.trim(),
-        startTime,
-        done: false,
-        createdAt: Date.now(),
-      });
-      setNotes("");
-      notify(type === "revision" ? "Revision scheduled." : "Study task scheduled.");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not save this activity.");
-    }
-  }
-
   function toggleRevisionTopic(examId: string, subject: string, topicId: string, checked: boolean) {
     setRevisionSelections((current) => {
       const examSelection = current[examId] || {};
@@ -826,24 +783,6 @@ export default function App() {
       notify("Learning log saved. It is ready to add to your timetable.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not save this learning log.");
-    }
-  }
-
-  async function reschedule(item: StudyItem, nextDate: string, nextTime?: string) {
-    if (!nextDate) return;
-    const dateChanged = nextDate !== item.date;
-    const patch: Partial<StudyItem> = { date: nextDate };
-    if (dateChanged) {
-      const originalDate = item.originalDate || item.date;
-      if (originalDate) patch.originalDate = originalDate;
-      patch.previousDates = [...(item.previousDates || []), ...(item.date ? [item.date] : [])];
-    }
-    if (nextTime !== undefined) patch.startTime = nextTime;
-    try {
-      if (!await updateItem(item.id, patch)) return;
-      notify("Task rescheduled; its original date is retained.");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not reschedule this task.");
     }
   }
 
@@ -1304,7 +1243,6 @@ export default function App() {
               {semesterSubjects.map((entry) => {
                 const subjectTopics = topics.filter((topic) => topic.subject === entry.title);
                 const units = [...new Set(subjectTopics.map((topic) => topic.unit?.trim()).filter(Boolean))] as string[];
-                const unassignedTopics = subjectTopics.filter((topic) => !topic.unit?.trim());
                 return <section className="subject-block" key={entry.id}>
                   <div className="subject-heading"><div><b>{entry.title}</b><small>{entry.semester} · {subjectTopics.filter((topic) => topic.done).length}/{subjectTopics.length} topics complete</small></div><button className="text-button" onClick={() => void renameSubject(entry)}>Edit</button><button className="icon-button" aria-label={`Delete ${entry.title}`} onClick={() => void deleteSubject(entry)}><Trash2 size={16} /></button></div>
                   <ProgressRow label="Subject completion" done={subjectTopics.filter((topic) => topic.done).length} total={subjectTopics.length} />
@@ -1611,9 +1549,6 @@ function ProgressRow({ label, done, total, onToggle }: { label: string; done: nu
   const percent = total ? Math.round(done / total * 100) : 0;
   const allDone = total > 0 && done === total;
   return <div className="progress-row"><div className="progress-head"><b>{label}</b>{onToggle && <button className="text-button progress-action" aria-label={allDone ? `Mark ${label} incomplete` : `Mark ${label} complete`} onClick={onToggle}>{allDone ? "Mark incomplete" : "Mark complete"}</button>}<strong>{done}/{total} · {percent}%</strong></div><div className="progress"><span style={{ width: `${percent}%` }} /></div></div>;
-}
-function ScheduleRow({ item, onToggle, onDelete, onReschedule }: { item: StudyItem; onToggle: () => void; onDelete: () => void; onReschedule: (date: string, time?: string) => void }) {
-  return <div className={item.done ? "schedule-row done" : "schedule-row"}><span className="time-pill">{item.startTime || "—"}</span><div><b>{item.title}</b><small>{[item.subject, item.date, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : "", item.previousDates?.length ? `Previously ${item.previousDates.join(" → ")}` : ""].filter(Boolean).join(" · ")}</small></div><label className="compact-field">Date<input aria-label={`Reschedule ${item.title}`} type="date" value={item.date || today()} onChange={(event) => onReschedule(event.target.value, item.startTime)} /></label><label className="compact-field">Time<input aria-label={`Change time for ${item.title}`} type="time" value={item.startTime || "18:00"} onChange={(event) => onReschedule(item.date || today(), event.target.value)} /></label><button className="check" aria-label={item.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><button className="icon-button" aria-label={`Delete ${item.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
 }
 function ExamSummary({ exam, topicMap }: { exam: Exam; topicMap: Map<string, StudyItem> }) {
   const examSubjects = getExamSubjects(exam);
