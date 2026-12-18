@@ -1129,7 +1129,7 @@ export default function App() {
   }
 
   if ((auth && !authReady) || (user && loadedOwner !== user.uid)) {
-    return <div className="auth-shell"><div className="auth-card"><div className="brand-mark">S</div><h1>Loading your private study space…</h1></div></div>;
+    return <div className="auth-shell"><div className="auth-card"><img className="brand-mark" src="/studyflow-brand.webp" alt="StudyFlow logo" /><h1>Loading your private study space…</h1></div></div>;
   }
 
   async function sendResetEmail() {
@@ -1158,7 +1158,7 @@ export default function App() {
     return (
       <div className="auth-shell">
         <div className="auth-card">
-          <div className="brand-mark">S</div>
+          <img className="brand-mark" src="/studyflow-brand.webp" alt="StudyFlow logo" />
           <p className="eyebrow">YOUR PERSONAL STUDY SPACE</p>
           <h1>StudyFlow</h1>
           <p className="muted">Make every study session count.</p>
@@ -1195,7 +1195,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
-        <div className="brand"><div className="brand-mark small">S</div><span>StudyFlow</span><button className="icon-button close-mobile" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
+        <div className="brand"><img className="brand-mark small" src="/studyflow-brand.webp" alt="StudyFlow logo" /><span>StudyFlow</span><button className="icon-button close-mobile" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
         <div className="profile"><div className="avatar">{(profileName || (user.email || "S"))[0].toUpperCase()}</div><div><b>{profileName || user.email?.split("@")[0]}</b><small>{offline ? "Offline workspace" : "My study space"}</small></div></div>
         <nav>{sections.map(([name, Icon]) => <button key={name} className={page === name ? "nav-item active" : "nav-item"} onClick={() => { setPage(name); setMobileOpen(false); }}><Icon size={18} />{name}</button>)}</nav>
         <div className="sidebar-bottom">
