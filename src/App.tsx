@@ -1330,7 +1330,7 @@ export default function App() {
                       const subjectDone = subjectItems.every((item) => item.done);
                       return <section className="exam-subject-saved" key={subject}>
                         <div className="exam-portion-row"><label><input type="checkbox" checked={subjectDone} onChange={(event) => void Promise.all(subjectItems.map((item) => updateItem(item.id, { done: event.target.checked })))} /><b>{subject}</b></label><span className="small-text">{subjectItems.filter((item) => item.done).length}/{subjectItems.length} topics</span></div>
-                        <div className="exam-portion-row"><span className="small-text">{subjectItems.length} topic(s)</span><button className="text-button" onClick={() => { setRevisionProgressSubject(null); setRevisionProgressUnit(null); setRevisionProgressOpen(key); }}>View subjects</button></div>
+                        <div className="exam-portion-row"><span className="small-text">{subjectItems.length} topic(s)</span><button className="text-button" onClick={() => { setRevisionProgressSubject(subject); setRevisionProgressUnit(null); setRevisionProgressOpen(key); }}>View syllabus</button></div>
                       </section>;
                     })}
                   </section>;
@@ -1534,7 +1534,8 @@ export default function App() {
         const selected = group.filter((item) => (item.subject || "Other") === revisionProgressSubject && (item.unit?.trim() || "Other topics") === revisionProgressUnit);
         return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRevisionProgressUnit(null); }}>
           <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-label={revisionProgressUnit + " revision topics"}>
-            <div className="panel-head"><h3>{revisionProgressUnit} · Topics</h3><button type="button" className="icon-button" aria-label="Close topics" onClick={() => setRevisionProgressUnit(null)}>×</button></div>
+            <div className="panel-head"><h3>{revisionProgressUnit} · Topics</h3><button type="button" className="icon-button" aria-label="Close topics and syllabus" onClick={() => { setRevisionProgressUnit(null); setRevisionProgressSubject(null); setRevisionProgressOpen(null); }}>×</button></div>
+            <button type="button" className="text-button" onClick={() => setRevisionProgressUnit(null)}>‹ Back to units</button>
             {selected.map((item) => <div className={item.done ? "task-row done" : "task-row"} key={item.id}><button className="check" aria-label={item.done ? "Mark topic incomplete" : "Mark topic complete"} onClick={() => void updateItem(item.id, { done: !item.done })}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{item.examTitle || "Revision"} · Exam: {item.examDate || "—"}</small></div><button className="icon-button" aria-label={`Delete ${item.title} revision`} onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}
             {!selected.length && <Empty text="No topics in this unit." />}
             <div className="syllabus-modal-actions"><button className="primary" onClick={() => setRevisionProgressUnit(null)}>Done</button></div>
