@@ -1188,8 +1188,6 @@ export default function App() {
             <button onClick={() => setAuthMode(authMode === "login" ? "signup" : "login")}>{authMode === "login" ? "Create account" : "Sign in"}</button>
           </div>
           {auth && <button className="text-button" type="button" disabled={resetBusy} onClick={() => void sendResetEmail()}>{resetBusy ? "Sending reset email…" : "Forgot password?"}</button>}
-          <button className="text-button" onClick={continueOffline}>Continue on this device (offline mode)</button>
-          <p className="muted small-text">Offline data stays in this browser and does not sync across devices.</p>
           {!configured && <div className="setup-note">Cloud accounts require the publisher’s shared Firebase configuration.</div>}
         </div>
         {toast && <div className="toast" role="status">{toast}</div>}
