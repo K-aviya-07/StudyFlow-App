@@ -546,6 +546,18 @@ export default function App() {
         if (!db) throw new Error("Cloud storage is not configured.");
         await deleteDoc(doc(db, "users", user.uid, "items", item.id));
       }
+      if (item.type === "learning" && item.topicId) {
+        const hasOtherCompletedLog = items.some((entry) =>
+          entry.id !== item.id &&
+          entry.type === "learning" &&
+          entry.topicId === item.topicId &&
+          entry.done === true,
+        );
+        const linkedTopic = items.find((entry) => entry.id === item.topicId && entry.type === "topic");
+        if (linkedTopic && linkedTopic.done !== hasOtherCompletedLog) {
+          await updateItem(linkedTopic.id, { done: hasOtherCompletedLog });
+        }
+      }
       notify("Deleted.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete the record.");
@@ -1677,8 +1689,8 @@ function Empty({ text }: { text: string }) {
 function Task({ item, onToggle, onDelete }: { item: StudyItem; onToggle: () => void; onDelete: () => void }) {
   return <div className={item.done ? "task-row done" : "task-row"}><button className="check" aria-label={item.done ? "Mark pending" : "Mark complete"} onClick={onToggle}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{[item.subject, item.date, item.duration ? `${item.duration} min` : "", item.originalDate ? `Originally ${item.originalDate}` : ""].filter(Boolean).join(" · ")}</small>{item.notes && <p>{item.notes}</p>}</div><button className="icon-button" aria-label={`Delete ${item.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
 }
-function TopicRow({ topic, onToggle, onEdit, onDelete }: { topic: StudyItem; onToggle: () => void; onEdit: () => void; onDelete: () => void }) {
-  return <div className={topic.done ? "task-row done" : "task-row"}><button className="check" aria-label={topic.done ? `Mark ${topic.title} incomplete` : `Mark ${topic.title} complete`} onClick={onToggle}>{topic.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{topic.title}</b><small>{topic.unit || "No unit"} · {topic.duration || 45} min</small></div><button className="text-button" onClick={onEdit}>Edit</button><button className="icon-button" aria-label={`Delete ${topic.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
+function TopicRow({ topic, onEdit, onDelete }: { topic: StudyItem; onToggle?: () => void; onEdit: () => void; onDelete: () => void }) {
+  return <div className={topic.done ? "task-row done" : "task-row"}><span className="check" aria-label={topic.done ? "Completed from learning log" : "Not yet completed from learning log"} title="Completion is controlled by Learning Log"><CheckCircle2 size={20} /></span><div className="task-main"><b>{topic.title}</b><small>{topic.unit || "No unit"} · {topic.duration || 45} min · {topic.done ? "Completed via Learning Log" : "Incomplete"}</small></div><button className="text-button" onClick={onEdit}>Edit</button><button className="icon-button" aria-label={`Delete ${topic.title}`} onClick={onDelete}><Trash2 size={16} /></button></div>;
 }
 function ProgressRow({ label, done, total, onToggle }: { label: string; done: number; total: number; onToggle?: () => void }) {
   const percent = total ? Math.round(done / total * 100) : 0;
