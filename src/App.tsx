@@ -184,6 +184,8 @@ export default function App() {
   const [calendarExamUnit, setCalendarExamUnit] = useState<string | null>(null);
   const [revisionProgressSubject, setRevisionProgressSubject] = useState<string | null>(null);
   const [revisionProgressUnit, setRevisionProgressUnit] = useState<string | null>(null);
+  const [analyticsProgressSubject, setAnalyticsProgressSubject] = useState<string | null>(null);
+  const [analyticsProgressUnit, setAnalyticsProgressUnit] = useState<string | null>(null);
   const [revisionProgressOpen, setRevisionProgressOpen] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
 
@@ -1461,7 +1463,7 @@ export default function App() {
           </>}
           {page === "Analytics" && <>
             <div className="stats"><Stat icon={CheckCircle2} label="Topics complete" value={topics.filter((topic) => topic.done).length} /><Stat icon={Clock3} label="Study minutes logged" value={totalTopicMinutes} /><Stat icon={BookOpen} label="Subjects" value={subjects.length} /><Stat icon={Repeat2} label="Revisions complete" value={items.filter((item) => item.type === "revision" && item.done).length} /></div>
-            <Panel title="Subject and unit progress">{subjectsWithTopics.map((entry) => {const subjectTopics = topics.filter((topic) => topic.subject === entry.title); return <div key={entry.id}><ProgressRow label={entry.title} done={subjectTopics.filter((topic) => topic.done).length} total={subjectTopics.length} />{[...new Set(subjectTopics.map((topic) => topic.unit).filter(Boolean))].map((unit) => {const rows = subjectTopics.filter((topic) => topic.unit === unit); return <ProgressRow key={`${entry.id}-${unit}`} label={`↳ ${unit}`} done={rows.filter((topic) => topic.done).length} total={rows.length} />;})}</div>;})}{!subjectsWithTopics.length && <Empty text="Add topics to see academic progress." />}</Panel>
+            <Panel title="Subject and unit progress">{subjectsWithTopics.map((entry) => {const subjectTopics = topics.filter((topic) => topic.subject === entry.title); return <button type="button" className="pending-tree-toggle" key={entry.id} onClick={() => { setAnalyticsProgressSubject(entry.title); setAnalyticsProgressUnit(null); }}><span><b>{entry.title}</b><small className="small-text">{subjectTopics.filter((topic) => topic.done).length}/{subjectTopics.length} topics complete</small></span><span>›</span></button>;})}{!subjectsWithTopics.length && <Empty text="Add topics to see academic progress." />}</Panel>
             <Panel title="Study time by subject">{subjects.map((entry) => {const minutes = items.filter((item) => item.subject === entry.title && ["study", "learning", "revision"].includes(item.type) && item.done).reduce((sum, item) => sum + (Number(item.duration) || 0), 0); const maximum = Math.max(1, ...subjects.map((subjectEntry) => items.filter((item) => item.subject === subjectEntry.title && ["study", "learning", "revision"].includes(item.type) && item.done).reduce((sum, item) => sum + (Number(item.duration) || 0), 0))); return <div className="chart-row" key={entry.id}><span>{entry.title}</span><div className="progress"><span style={{ width: `${minutes / maximum * 100}%` }} /></div><b>{minutes} min</b></div>;})}{!subjects.length && <Empty text="Add subjects to see time statistics." />}</Panel>
             <Panel title="Learning and revision totals"><div className="subject-row"><b>Learning records</b><span>{items.filter((item) => item.type === "learning").length}</span></div><div className="subject-row"><b>Revision sessions</b><span>{items.filter((item) => item.type === "revision").length} total · {items.filter((item) => item.type === "revision" && item.done).length} complete</span></div><div className="subject-row"><b>Study tasks</b><span>{items.filter((item) => item.type === "study").length} total · {items.filter((item) => item.type === "study" && item.done).length} complete</span></div></Panel>
           </>}
@@ -1526,7 +1528,28 @@ export default function App() {
           </section>
         </div>;
       })()}
-      {revisionPicker && (() => {
+      {analyticsProgressSubject && (() => {
+        const subjectTopics = topics.filter((topic) => topic.subject === analyticsProgressSubject);
+        const units = [...new Set(subjectTopics.map((topic) => topic.unit?.trim()).filter(Boolean))] as string[];
+        const selected = analyticsProgressUnit === "Other topics" ? subjectTopics.filter((topic) => !topic.unit?.trim()) : subjectTopics.filter((topic) => topic.unit?.trim() === analyticsProgressUnit);
+        const close = () => { setAnalyticsProgressSubject(null); setAnalyticsProgressUnit(null); };
+        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+          <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="analytics-progress-title">
+            <div className="panel-head"><h3 id="analytics-progress-title">{analyticsProgressSubject} · {analyticsProgressUnit ? "Topics" : "Unit progress"}</h3><button type="button" className="icon-button" aria-label="Close progress" onClick={close}>×</button></div>
+            {analyticsProgressUnit === null ? <>
+              {units.map((unit) => { const rows = subjectTopics.filter((topic) => topic.unit?.trim() === unit); return <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setAnalyticsProgressUnit(unit)}><span><b>{unit}</b><small className="small-text">{rows.filter((topic) => topic.done).length}/{rows.length} topics complete</small></span><span>›</span></button>; })}
+              {subjectTopics.some((topic) => !topic.unit?.trim()) && <button type="button" className="pending-tree-toggle" onClick={() => setAnalyticsProgressUnit("Other topics")}><span><b>Other topics</b><small className="small-text">{subjectTopics.filter((topic) => !topic.unit?.trim() && topic.done).length}/{subjectTopics.filter((topic) => !topic.unit?.trim()).length} topics complete</small></span><span>›</span></button>}
+              {!subjectTopics.length && <Empty text="No topics found for this subject." />}
+            </> : <>
+              <button type="button" className="text-button" onClick={() => setAnalyticsProgressUnit(null)}>‹ Back to units</button>
+              {selected.map((topic) => <div className={topic.done ? "task-row done" : "task-row"} key={topic.id}><button type="button" className="check" aria-label={topic.done ? "Mark topic incomplete" : "Mark topic complete"} onClick={() => void updateItem(topic.id, { done: !topic.done })}>{topic.done ? <CheckCircle2 size={20}/> : <span/>}</button><div className="task-main"><b>{topic.title}</b><small>{topic.done ? "Completed" : "Incomplete"}</small></div></div>)}
+              {!selected.length && <Empty text="No topics in this unit." />}
+            </>}
+            <div className="syllabus-modal-actions"><button type="button" className="primary" onClick={close}>Close</button></div>
+          </section>
+        </div>;
+      })()}
+            {revisionPicker && (() => {
         const exam = allExams.find((entry) => entry.id === revisionPicker.examId);
         const examSubject = exam && getExamSubjects(exam).find((entry) => entry.subject === revisionPicker.subject);
         const examTopics = examSubject ? examSubject.topicIds.map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic)) : [];
