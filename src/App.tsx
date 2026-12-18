@@ -506,14 +506,28 @@ export default function App() {
   async function updateItem(id: string, patch: Partial<StudyItem>): Promise<boolean> {
     if (!user) return false;
     try {
+      const currentItem = items.find((item) => item.id === id);
       if (user.uid === "local-device") {
         setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
-        return true;
+      } else {
+        if (!db) throw new Error("Cloud storage is not configured.");
+        const data = { ...patch };
+        delete data.id;
+        await updateDoc(doc(db, "users", user.uid, "items", id), data);
       }
-      if (!db) throw new Error("Cloud storage is not configured.");
-      const data = { ...patch };
-      delete data.id;
-      await updateDoc(doc(db, "users", user.uid, "items", id), data);
+
+      // A learning-log completion updates the matching syllabus topic as well.
+      if (currentItem?.type === "learning" && currentItem.topicId && typeof patch.done === "boolean") {
+        const hasCompletedLearningLog = items.some((entry) =>
+          entry.type === "learning" &&
+          entry.topicId === currentItem.topicId &&
+          (entry.id === id ? patch.done === true : entry.done === true),
+        );
+        const linkedTopic = items.find((entry) => entry.id === currentItem.topicId && entry.type === "topic");
+        if (linkedTopic && linkedTopic.done !== hasCompletedLearningLog) {
+          await updateItem(linkedTopic.id, { done: hasCompletedLearningLog });
+        }
+      }
       return true;
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not update the record.");
@@ -1516,8 +1530,8 @@ export default function App() {
           <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="subject-topics-title">
             <div className="panel-head"><h3 id="subject-topics-title">{subject.title} · {subjectSyllabusUnit ? "Topics" : "Syllabus"}</h3><button className="icon-button" aria-label="Close syllabus" onClick={() => { setSubjectTopicsPicker(null); setSubjectSyllabusUnit(null); }}>×</button></div>
             {subjectSyllabusUnit === null ? <>
-              {units.map((unit) => <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setSubjectSyllabusUnit(unit)}><b>{unit}</b><span className="small-text">{rows.filter((topic) => topic.unit?.trim() === unit).length} topic(s)</span><span>›</span></button>)}
-              {rows.some((topic) => !topic.unit?.trim()) && <button type="button" className="pending-tree-toggle" onClick={() => setSubjectSyllabusUnit("Other topics")}><b>Other topics</b><span className="small-text">{rows.filter((topic) => !topic.unit?.trim()).length} topic(s)</span><span>›</span></button>}
+              {units.map((unit) => { const unitTopics = rows.filter((topic) => topic.unit?.trim() === unit); const percent = unitTopics.length ? Math.round(unitTopics.filter((topic) => topic.done).length / unitTopics.length * 100) : 0; return <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setSubjectSyllabusUnit(unit)}><b>{unit}</b><span className="small-text">{percent}% complete · {unitTopics.filter((topic) => topic.done).length}/{unitTopics.length} topics</span><span>›</span></button>; })}
+              {rows.some((topic) => !topic.unit?.trim()) && (() => { const otherTopics = rows.filter((topic) => !topic.unit?.trim()); const percent = Math.round(otherTopics.filter((topic) => topic.done).length / otherTopics.length * 100); return <button type="button" className="pending-tree-toggle" onClick={() => setSubjectSyllabusUnit("Other topics")}><b>Other topics</b><span className="small-text">{percent}% complete · {otherTopics.filter((topic) => topic.done).length}/{otherTopics.length} topics</span><span>›</span></button>; })()}
               {!rows.length && <Empty text="No syllabus topics have been added for this subject." />}
             </> : <>
               <button type="button" className="text-button" onClick={() => setSubjectSyllabusUnit(null)}>‹ Back to units</button>
@@ -1537,8 +1551,8 @@ export default function App() {
           <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="analytics-progress-title">
             <div className="panel-head"><h3 id="analytics-progress-title">{analyticsProgressSubject} · {analyticsProgressUnit ? "Topics" : "Unit progress"}</h3><button type="button" className="icon-button" aria-label="Close progress" onClick={close}>×</button></div>
             {analyticsProgressUnit === null ? <>
-              {units.map((unit) => { const rows = subjectTopics.filter((topic) => topic.unit?.trim() === unit); return <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setAnalyticsProgressUnit(unit)}><span><b>{unit}</b><small className="small-text">{rows.filter((topic) => topic.done).length}/{rows.length} topics complete</small></span><span>›</span></button>; })}
-              {subjectTopics.some((topic) => !topic.unit?.trim()) && <button type="button" className="pending-tree-toggle" onClick={() => setAnalyticsProgressUnit("Other topics")}><span><b>Other topics</b><small className="small-text">{subjectTopics.filter((topic) => !topic.unit?.trim() && topic.done).length}/{subjectTopics.filter((topic) => !topic.unit?.trim()).length} topics complete</small></span><span>›</span></button>}
+              {units.map((unit) => { const rows = subjectTopics.filter((topic) => topic.unit?.trim() === unit); const percent = rows.length ? Math.round(rows.filter((topic) => topic.done).length / rows.length * 100) : 0; return <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setAnalyticsProgressUnit(unit)}><span><b>{unit}</b><small className="small-text">{percent}% complete · {rows.filter((topic) => topic.done).length}/{rows.length} topics</small></span><span>›</span></button>; })}
+              {subjectTopics.some((topic) => !topic.unit?.trim()) && (() => { const rows = subjectTopics.filter((topic) => !topic.unit?.trim()); const done = rows.filter((topic) => topic.done).length; return <button type="button" className="pending-tree-toggle" onClick={() => setAnalyticsProgressUnit("Other topics")}><span><b>Other topics</b><small className="small-text">{Math.round(done / rows.length * 100)}% complete · {done}/{rows.length} topics</small></span><span>›</span></button>; })()}
               {!subjectTopics.length && <Empty text="No topics found for this subject." />}
             </> : <>
               <button type="button" className="text-button" onClick={() => setAnalyticsProgressUnit(null)}>‹ Back to units</button>
