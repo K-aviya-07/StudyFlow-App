@@ -999,3 +999,14 @@ footer {
 :root[data-theme="light"] .checklist{border-color:#dce4f0}
 :root[data-theme="light"] .checklist label{color:#334155}
 @media(max-width:600px){.settings-choice-row{grid-template-columns:1fr}.settings-reminder-row{align-items:flex-start;flex-direction:column}.settings-reminder-row .primary{width:100%}}
+
+
+.pending-tree { display: grid; gap: 10px; }
+.pending-tree .exam-subject-saved { padding: 0; overflow: hidden; }
+.pending-tree-toggle { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.pending-tree-toggle > b { flex: 1; }
+.pending-tree-toggle > span:last-child { font-size: 20px; line-height: 1; opacity: .75; }
+.pending-tree-unit { margin: 0 12px 10px 22px; border-left: 2px solid var(--border, rgba(128,128,128,.25)); }
+.pending-tree-unit .pending-tree-toggle { padding: 11px 14px; }
+.pending-tree-unit .task-row { margin: 0 12px 8px 14px; }
+.pending-tree-toggle:focus-visible { outline: 2px solid var(--accent, #8b7cf6); outline-offset: -2px; }
