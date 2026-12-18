@@ -1353,10 +1353,13 @@ export default function App() {
                   {revisionProgressSubject === null ? bySubject.map((subject) => {
                     const subjectItems = group.filter((item) => (item.subject || "Other") === subject);
                     return <button type="button" className="pending-tree-toggle" key={subject} onClick={() => { setRevisionProgressSubject(subject); setRevisionProgressUnit(null); }}><b>{subject}</b><span className="small-text">{subjectItems.length} topic(s)</span><span>›</span></button>;
-                  }) : (() => {
+                  }) : revisionProgressUnit === null ? (() => {
                     const subjectItems = group.filter((item) => (item.subject || "Other") === revisionProgressSubject);
                     const units = [...new Set(subjectItems.map((item) => item.unit?.trim() || "Other topics"))];
-                    return <><button type="button" className="text-button" onClick={() => { setRevisionProgressSubject(null); setRevisionProgressUnit(null); }}>‹ Back to subjects</button>{units.map((unit) => <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setRevisionProgressUnit(unit)}><b>{unit}</b><span className="small-text">{subjectItems.filter((item) => (item.unit?.trim() || "Other topics") === unit).length} topic(s)</span><span>›</span></button>)}</>;
+                    return <><button type="button" className="text-button" onClick={() => setRevisionProgressSubject(null)}>‹ Back to subjects</button>{units.map((unit) => <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setRevisionProgressUnit(unit)}><b>{unit}</b><span className="small-text">{subjectItems.filter((item) => (item.unit?.trim() || "Other topics") === unit).length} topic(s)</span><span>›</span></button>)}</>;
+                  })() : (() => {
+                    const selected = group.filter((item) => (item.subject || "Other") === revisionProgressSubject && (item.unit?.trim() || "Other topics") === revisionProgressUnit);
+                    return <><button type="button" className="text-button" onClick={() => setRevisionProgressUnit(null)}>‹ Back to units</button>{selected.map((item) => <div className={item.done ? "task-row done" : "task-row"} key={item.id}><button className="check" aria-label={item.done ? "Mark topic incomplete" : "Mark topic complete"} onClick={() => void updateItem(item.id, { done: !item.done })}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{item.examTitle || "Revision"} · Exam: {item.examDate || "—"}</small></div><button className="icon-button" aria-label={`Delete ${item.title} revision`} onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}</>;
                   })()}
                   <div className="syllabus-modal-actions"><button className="primary" onClick={() => { setRevisionProgressOpen(null); setRevisionProgressSubject(null); setRevisionProgressUnit(null); }}>Done</button></div>
                 </section>
@@ -1487,11 +1490,15 @@ export default function App() {
             {calendarExamSubject === null ? examSubjects.map((entry) => {
               const count = entry.topicIds.filter((id) => topicMap.has(id)).length;
               return <button type="button" className="pending-tree-toggle" key={entry.subject} onClick={() => setCalendarExamSubject(entry.subject)}><b>{entry.subject}</b><span className="small-text">{count} topic(s)</span><span>›</span></button>;
-            }) : (() => {
+            }) : calendarExamUnit === null ? (() => {
               const entry = examSubjects.find((subject) => subject.subject === calendarExamSubject);
               const examTopics = entry ? entry.topicIds.map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic)) : [];
               const units = [...new Set(examTopics.map((topic) => topic.unit?.trim() || "Other topics"))];
-              return <><button type="button" className="text-button" onClick={() => { setCalendarExamSubject(null); setCalendarExamUnit(null); }}>‹ Back to subjects</button>{units.map((unit) => <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setCalendarExamUnit(unit)}><b>{unit}</b><span className="small-text">{examTopics.filter((topic) => (topic.unit?.trim() || "Other topics") === unit).length} topic(s)</span><span>›</span></button>)}</>;
+              return <><button type="button" className="text-button" onClick={() => setCalendarExamSubject(null)}>‹ Back to subjects</button>{units.map((unit) => <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setCalendarExamUnit(unit)}><b>{unit}</b><span className="small-text">{examTopics.filter((topic) => (topic.unit?.trim() || "Other topics") === unit).length} topic(s)</span><span>›</span></button>)}</>;
+            })() : (() => {
+              const entry = examSubjects.find((subject) => subject.subject === calendarExamSubject);
+              const selected = entry ? entry.topicIds.map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic)).filter((topic) => (topic.unit?.trim() || "Other topics") === calendarExamUnit) : [];
+              return <><button type="button" className="text-button" onClick={() => setCalendarExamUnit(null)}>‹ Back to units</button>{selected.map((topic) => <div className="task-row" key={topic.id}><div className="task-main"><b>{topic.title}</b></div><button type="button" className="check" aria-label={`Mark ${topic.title} prepared`} onClick={() => void setExamPrepared(exam, entry!.subject, topic.id, !entry!.preparedTopicIds.includes(topic.id))}>{entry!.preparedTopicIds.includes(topic.id) ? <CheckCircle2 size={18}/> : <span/>}</button></div>)}</>;
             })()}
             <div className="syllabus-modal-actions"><button type="button" className="primary" onClick={() => { setCalendarExamOpen(null); setCalendarExamSubject(null); setCalendarExamUnit(null); }}>Done</button></div>
           </section>
@@ -1502,57 +1509,20 @@ export default function App() {
         if (!subject) return null;
         const rows = topics.filter((topic) => topic.subject === subject.title);
         const units = [...new Set(rows.map((topic) => topic.unit?.trim()).filter(Boolean))] as string[];
-        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSubjectTopicsPicker(null); }}>
-          <section className="syllabus-modal" role="dialog" aria-modal="true" aria-labelledby="subject-topics-title">
-            <div className="panel-head"><h3 id="subject-topics-title">{subject.title} · Syllabus</h3><button className="icon-button" aria-label="Close syllabus topics" onClick={() => setSubjectTopicsPicker(null)}>×</button></div>
-            {units.map((unit) => <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setSubjectSyllabusUnit(unit)}><b>{unit}</b><span className="small-text">{rows.filter((topic) => topic.unit?.trim() === unit).length} topic(s)</span><span>›</span></button>)}
-            {rows.some((topic) => !topic.unit?.trim()) && <button type="button" className="pending-tree-toggle" onClick={() => setSubjectSyllabusUnit("Other topics")}><b>Other topics</b><span className="small-text">{rows.filter((topic) => !topic.unit?.trim()).length} topic(s)</span><span>›</span></button>}
-            {!rows.length && <Empty text="No syllabus topics have been added for this subject." />}
-            <div className="syllabus-modal-actions"><button className="primary" onClick={() => setSubjectTopicsPicker(null)}>Done</button></div>
-          </section>
-        </div>;
-      })()}
-      {subjectTopicsPicker && subjectSyllabusUnit && (() => {
-        const subject = subjects.find((entry) => entry.id === subjectTopicsPicker);
-        if (!subject) return null;
-        const rows = topics.filter((topic) => topic.subject === subject.title);
         const selected = subjectSyllabusUnit === "Other topics" ? rows.filter((topic) => !topic.unit?.trim()) : rows.filter((topic) => topic.unit?.trim() === subjectSyllabusUnit);
-        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSubjectSyllabusUnit(null); }}>
-          <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-label={subjectSyllabusUnit + " topics"}>
-            <div className="panel-head"><h3>{subjectSyllabusUnit} · Topics</h3><button type="button" className="icon-button" aria-label="Close topics" onClick={() => setSubjectSyllabusUnit(null)}>×</button></div>
-            {selected.map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}
-            {!selected.length && <Empty text="No topics in this unit." />}
-            <div className="syllabus-modal-actions"><button className="primary" onClick={() => setSubjectSyllabusUnit(null)}>Done</button></div>
-          </section>
-        </div>;
-      })()}
-      {revisionProgressOpen && revisionProgressSubject && revisionProgressUnit && (() => {
-        const revisionItems = items.filter((item) => item.type === "revision");
-        const groups = new Map<string, StudyItem[]>();
-        revisionItems.forEach((item) => { const key = `${item.date || ""}::${item.examId || item.examTitle || "General"}`; groups.set(key, [...(groups.get(key) || []), item]); });
-        const group = groups.get(revisionProgressOpen) || [];
-        const selected = group.filter((item) => (item.subject || "Other") === revisionProgressSubject && (item.unit?.trim() || "Other topics") === revisionProgressUnit);
-        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRevisionProgressUnit(null); }}>
-          <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-label={revisionProgressUnit + " revision topics"}>
-            <div className="panel-head"><h3>{revisionProgressUnit} · Topics</h3><button type="button" className="icon-button" aria-label="Close topics and syllabus" onClick={() => { setRevisionProgressUnit(null); setRevisionProgressSubject(null); setRevisionProgressOpen(null); }}>×</button></div>
-            <button type="button" className="text-button" onClick={() => setRevisionProgressUnit(null)}>‹ Back to units</button>
-            {selected.map((item) => <div className={item.done ? "task-row done" : "task-row"} key={item.id}><button className="check" aria-label={item.done ? "Mark topic incomplete" : "Mark topic complete"} onClick={() => void updateItem(item.id, { done: !item.done })}>{item.done ? <CheckCircle2 size={20} /> : <span />}</button><div className="task-main"><b>{item.title}</b><small>{item.examTitle || "Revision"} · Exam: {item.examDate || "—"}</small></div><button className="icon-button" aria-label={`Delete ${item.title} revision`} onClick={() => void deleteItem(item)}><Trash2 size={16} /></button></div>)}
-            {!selected.length && <Empty text="No topics in this unit." />}
-            <div className="syllabus-modal-actions"><button className="primary" onClick={() => setRevisionProgressUnit(null)}>Done</button></div>
-          </section>
-        </div>;
-      })()}
-      {calendarExamOpen && calendarExamSubject && calendarExamUnit && (() => {
-        const exam = allExams.find((entry) => entry.id === calendarExamOpen);
-        const entry = exam && getExamSubjects(exam).find((subject) => subject.subject === calendarExamSubject);
-        const selected = entry ? entry.topicIds.map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic)).filter((topic) => (topic.unit?.trim() || "Other topics") === calendarExamUnit) : [];
-        if (!exam || !entry) return null;
-        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCalendarExamUnit(null); }}>
-          <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-label={calendarExamUnit + " examination topics"}>
-            <div className="panel-head"><h3>{calendarExamUnit} · Topics</h3><button type="button" className="icon-button" aria-label="Close topics" onClick={() => setCalendarExamUnit(null)}>×</button></div>
-            {selected.map((topic) => <div className="task-row" key={topic.id}><div className="task-main"><b>{topic.title}</b></div><button type="button" className="check" aria-label={`Mark ${topic.title} prepared`} onClick={() => void setExamPrepared(exam, entry.subject, topic.id, !entry.preparedTopicIds.includes(topic.id))}>{entry.preparedTopicIds.includes(topic.id) ? <CheckCircle2 size={18}/> : <span/>}</button></div>)}
-            {!selected.length && <Empty text="No topics in this unit." />}
-            <div className="syllabus-modal-actions"><button className="primary" onClick={() => setCalendarExamUnit(null)}>Done</button></div>
+        return <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setSubjectTopicsPicker(null); setSubjectSyllabusUnit(null); } }}>
+          <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="subject-topics-title">
+            <div className="panel-head"><h3 id="subject-topics-title">{subject.title} · {subjectSyllabusUnit ? "Topics" : "Syllabus"}</h3><button className="icon-button" aria-label="Close syllabus" onClick={() => { setSubjectTopicsPicker(null); setSubjectSyllabusUnit(null); }}>×</button></div>
+            {subjectSyllabusUnit === null ? <>
+              {units.map((unit) => <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setSubjectSyllabusUnit(unit)}><b>{unit}</b><span className="small-text">{rows.filter((topic) => topic.unit?.trim() === unit).length} topic(s)</span><span>›</span></button>)}
+              {rows.some((topic) => !topic.unit?.trim()) && <button type="button" className="pending-tree-toggle" onClick={() => setSubjectSyllabusUnit("Other topics")}><b>Other topics</b><span className="small-text">{rows.filter((topic) => !topic.unit?.trim()).length} topic(s)</span><span>›</span></button>}
+              {!rows.length && <Empty text="No syllabus topics have been added for this subject." />}
+            </> : <>
+              <button type="button" className="text-button" onClick={() => setSubjectSyllabusUnit(null)}>‹ Back to units</button>
+              {selected.map((topic) => <TopicRow key={topic.id} topic={topic} onToggle={() => void updateItem(topic.id, { done: !topic.done })} onEdit={() => void editTopic(topic)} onDelete={() => void deleteItem(topic)} />)}
+              {!selected.length && <Empty text="No topics in this unit." />}
+            </>}
+            <div className="syllabus-modal-actions"><button className="primary" onClick={() => { setSubjectTopicsPicker(null); setSubjectSyllabusUnit(null); }}>Close</button></div>
           </section>
         </div>;
       })()}
