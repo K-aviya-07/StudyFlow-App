@@ -477,21 +477,7 @@ export default function App() {
     }
   }
 
-  function continueOffline() {
-    try {
-      const savedItems: unknown = JSON.parse(localStorage.getItem(localItemsKey) || "[]");
-      const savedExams: unknown = JSON.parse(localStorage.getItem(localExamsKey) || "[]");
-      if (!Array.isArray(savedItems) || !Array.isArray(savedExams)) throw new Error("Invalid local data.");
-      setItems(savedItems as StudyItem[]);
-      setExams(savedExams as Exam[]);
-      setOffline(true);
-    } catch {
-      setItems([]);
-      setExams([]);
-      setOffline(true);
-      notify("Saved local data could not be read. Starting with an empty workspace.");
-    }
-  }
+
 
   async function addItem(data: NewItem): Promise<string> {
     if (!user) throw new Error("Sign in or continue offline first.");
