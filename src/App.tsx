@@ -1359,26 +1359,29 @@ export default function App() {
           </>}
 
           {page === "Pending" && <>
-            <p className="small-text">Only incomplete item names are shown. Mark an item complete on its original page and it will disappear here; the Overview count updates automatically.</p>
+            <p className="small-text">Choose a subject to view its incomplete units, then choose a unit to view its incomplete topics.</p>
             <Panel title={`Learning log · ${pendingLearningItems.length}`}>
-              {pendingLearningItems.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b></div><button className="check" aria-label={`Mark ${item.title} complete`} onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
-              {!pendingLearningItems.length && <Empty text="No incomplete learning logs." />}
+              <PendingTree entries={pendingLearningItems.map((item) => {
+                const topic = item.topicId ? topicMap.get(item.topicId) : undefined;
+                return { key: item.id, subject: item.subject || "Other subjects", unit: topic?.unit?.trim() || "Other units", title: topic?.title || item.title, action: () => void updateItem(item.id, { done: true }), actionLabel: "Mark learning log complete" };
+              })} emptyText="No incomplete learning logs." />
             </Panel>
             <Panel title={`Additional task · ${pendingAdditionalItems.length + additionalTasks.length}`}>
-              {pendingAdditionalItems.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b></div><button className="check" aria-label={`Mark ${item.title} complete`} onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
-              {additionalTasks.map((task) => <div className="task-row" key={task.id}><div className="task-main"><b>{task.title}</b></div><button className="text-button" onClick={() => setAdditionalTasks((current) => current.filter((entry) => entry.id !== task.id))}>Remove</button></div>)}
-              {!pendingAdditionalItems.length && !additionalTasks.length && <Empty text="No incomplete additional tasks." />}
+              <PendingTree entries={[
+                ...pendingAdditionalItems.map((item) => ({ key: item.id, subject: item.subject || "Other tasks", unit: item.unit?.trim() || "Additional tasks", title: item.title, action: () => void updateItem(item.id, { done: true }), actionLabel: "Mark task complete" })),
+                ...additionalTasks.map((task) => ({ key: task.id, subject: "Other tasks", unit: "Additional tasks", title: task.title, action: () => setAdditionalTasks((current) => current.filter((entry) => entry.id !== task.id)), actionLabel: "Remove task" })),
+              ]} emptyText="No incomplete additional tasks." />
             </Panel>
             <Panel title={`Revision · ${pendingRevisionItems.length}`}>
-              {pendingRevisionItems.map((item) => <div className="task-row" key={item.id}><div className="task-main"><b>{item.title}</b></div><button className="check" aria-label={`Mark ${item.title} complete`} onClick={() => void updateItem(item.id, { done: true })}><CheckCircle2 size={18} /></button></div>)}
-              {!pendingRevisionItems.length && <Empty text="No incomplete revisions." />}
+              <PendingTree entries={pendingRevisionItems.map((item) => {
+                const topic = item.topicId ? topicMap.get(item.topicId) : undefined;
+                return { key: item.id, subject: item.subject || "Other subjects", unit: topic?.unit?.trim() || "Other units", title: topic?.title || item.title, action: () => void updateItem(item.id, { done: true }), actionLabel: "Mark revision complete" };
+              })} emptyText="No incomplete revisions." />
             </Panel>
             <Panel title={`Exams · ${pendingExamItems.length}`}>
-              {pendingExamItems.map(({ key, exam, subject, topic }) => <div className="task-row" key={key}><div className="task-main"><b>{topic.title}</b></div><button className="check" aria-label={`Mark ${topic.title} prepared for ${exam.title}`} onClick={() => void setExamPrepared(exam, subject, topic.id, true)}><CheckCircle2 size={18} /></button></div>)}
-              {!pendingExamItems.length && <Empty text="No incomplete exam preparation items." />}
+              <PendingTree entries={pendingExamItems.map(({ key, exam, subject, topic }) => ({ key, subject, unit: topic.unit?.trim() || "Other units", title: topic.title, action: () => void setExamPrepared(exam, subject, topic.id, true), actionLabel: `Mark prepared for ${exam.title}` }))} emptyText="No incomplete exam preparation items." />
             </Panel>
           </>}
-
           {page === "Exams" && <>
             <Panel title="Add an examination">
               <form className="exam-form" onSubmit={saveExam}>
@@ -1525,6 +1528,43 @@ export default function App() {
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
+}
+
+function PendingTree({ entries, emptyText }: {
+  entries: Array<{ key: string; subject: string; unit: string; title: string; action: () => void; actionLabel: string }>;
+  emptyText: string;
+}) {
+  const [openSubjects, setOpenSubjects] = useState<Record<string, boolean>>({});
+  const [openUnits, setOpenUnits] = useState<Record<string, boolean>>({});
+  const groups = new Map<string, Map<string, typeof entries>>();
+  entries.forEach((entry) => {
+    if (!groups.has(entry.subject)) groups.set(entry.subject, new Map());
+    const units = groups.get(entry.subject)!;
+    if (!units.has(entry.unit)) units.set(entry.unit, []);
+    units.get(entry.unit)!.push(entry);
+  });
+  if (!entries.length) return <Empty text={emptyText} />;
+  return <div className="pending-tree">
+    {[...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([subject, units]) => (
+      <section className="exam-subject-saved" key={subject}>
+        <button type="button" className="pending-tree-toggle" aria-expanded={Boolean(openSubjects[subject])} onClick={() => setOpenSubjects((current) => ({ ...current, [subject]: !current[subject] }))}>
+          <b>{subject}</b><span className="small-text">{[...units.values()].reduce((sum, rows) => sum + rows.length, 0)} pending</span><span aria-hidden="true">{openSubjects[subject] ? "−" : "+"}</span>
+        </button>
+        {openSubjects[subject] && [...units.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([unit, topics]) => {
+          const unitKey = subject + "::" + unit;
+          return <section className="exam-subject-saved pending-tree-unit" key={unitKey}>
+            <button type="button" className="pending-tree-toggle" aria-expanded={Boolean(openUnits[unitKey])} onClick={() => setOpenUnits((current) => ({ ...current, [unitKey]: !current[unitKey] }))}>
+              <b>{unit}</b><span className="small-text">{topics.length} incomplete</span><span aria-hidden="true">{openUnits[unitKey] ? "−" : "+"}</span>
+            </button>
+            {openUnits[unitKey] && topics.map((topic) => <div className="task-row" key={topic.key}>
+              <div className="task-main"><b>{topic.title}</b></div>
+              <button type="button" className="check" aria-label={topic.actionLabel} title={topic.actionLabel} onClick={topic.action}><CheckCircle2 size={18} /></button>
+            </div>)}
+          </section>;
+        })}
+      </section>
+    ))}
+  </div>;
 }
 
 function Stat({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: number }) {
