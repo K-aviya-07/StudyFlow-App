@@ -1534,8 +1534,8 @@ function PendingTree({ entries, emptyText }: {
   entries: Array<{ key: string; subject: string; unit: string; title: string; action: () => void; actionLabel: string }>;
   emptyText: string;
 }) {
-  const [openSubjects, setOpenSubjects] = useState<Record<string, boolean>>({});
-  const [openUnits, setOpenUnits] = useState<Record<string, boolean>>({});
+  const [selectedSubject, setSelectedSubject] = useState<string | null>(null);
+  const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
   const groups = new Map<string, Map<string, typeof entries>>();
   entries.forEach((entry) => {
     if (!groups.has(entry.subject)) groups.set(entry.subject, new Map());
@@ -1543,28 +1543,41 @@ function PendingTree({ entries, emptyText }: {
     if (!units.has(entry.unit)) units.set(entry.unit, []);
     units.get(entry.unit)!.push(entry);
   });
+  const sortedGroups = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const selectedUnits = selectedSubject ? groups.get(selectedSubject) : undefined;
+  const selectedTopics = selectedSubject && selectedUnit ? selectedUnits?.get(selectedUnit) || [] : [];
+  const closePopup = () => { setSelectedSubject(null); setSelectedUnit(null); };
   if (!entries.length) return <Empty text={emptyText} />;
-  return <div className="pending-tree">
-    {[...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([subject, units]) => (
-      <section className="exam-subject-saved" key={subject}>
-        <button type="button" className="pending-tree-toggle" aria-expanded={Boolean(openSubjects[subject])} onClick={() => setOpenSubjects((current) => ({ ...current, [subject]: !current[subject] }))}>
-          <b>{subject}</b><span className="small-text">{[...units.values()].reduce((sum, rows) => sum + rows.length, 0)} pending</span><span aria-hidden="true">{openSubjects[subject] ? "−" : "+"}</span>
+  return <>
+    <div className="pending-tree">
+      {sortedGroups.map(([subject, units]) => (
+        <button type="button" className="pending-tree-toggle" key={subject} onClick={() => { setSelectedSubject(subject); setSelectedUnit(null); }}>
+          <b>{subject}</b><span className="small-text">{[...units.values()].reduce((sum, rows) => sum + rows.length, 0)} pending</span><span aria-hidden="true">›</span>
         </button>
-        {openSubjects[subject] && [...units.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([unit, topics]) => {
-          const unitKey = subject + "::" + unit;
-          return <section className="exam-subject-saved pending-tree-unit" key={unitKey}>
-            <button type="button" className="pending-tree-toggle" aria-expanded={Boolean(openUnits[unitKey])} onClick={() => setOpenUnits((current) => ({ ...current, [unitKey]: !current[unitKey] }))}>
-              <b>{unit}</b><span className="small-text">{topics.length} incomplete</span><span aria-hidden="true">{openUnits[unitKey] ? "−" : "+"}</span>
-            </button>
-            {openUnits[unitKey] && topics.map((topic) => <div className="task-row" key={topic.key}>
-              <div className="task-main"><b>{topic.title}</b></div>
-              <button type="button" className="check" aria-label={topic.actionLabel} title={topic.actionLabel} onClick={topic.action}><CheckCircle2 size={18} /></button>
-            </div>)}
-          </section>;
-        })}
+      ))}
+    </div>
+    {selectedSubject && <div className="syllabus-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closePopup(); }}>
+      <section className="syllabus-modal exam-picker-modal" role="dialog" aria-modal="true" aria-labelledby="pending-popup-title">
+        <div className="panel-head">
+          <div>
+            {selectedUnit && <button type="button" className="text-button" onClick={() => setSelectedUnit(null)}>‹ Back to units</button>}
+            <h3 id="pending-popup-title">{selectedUnit || selectedSubject}</h3>
+          </div>
+          <button type="button" className="icon-button" aria-label="Close pending popup" onClick={closePopup}>×</button>
+        </div>
+        {!selectedUnit && selectedUnits && [...selectedUnits.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([unit, topics]) => (
+          <button type="button" className="pending-tree-toggle" key={unit} onClick={() => setSelectedUnit(unit)}>
+            <b>{unit}</b><span className="small-text">{topics.length} incomplete topic(s)</span><span aria-hidden="true">›</span>
+          </button>
+        ))}
+        {selectedUnit && selectedTopics.map((topic) => <div className="task-row" key={topic.key}>
+          <div className="task-main"><b>{topic.title}</b></div>
+          <button type="button" className="check" aria-label={topic.actionLabel} title={topic.actionLabel} onClick={topic.action}><CheckCircle2 size={18} /></button>
+        </div>)}
+        {selectedUnit && !selectedTopics.length && <Empty text="No incomplete topics in this unit." />}
       </section>
-    ))}
-  </div>;
+    </div>}
+  </>;
 }
 
 function Stat({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: number }) {
