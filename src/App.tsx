@@ -970,11 +970,12 @@ export default function App() {
         ));
         setExams((current) => current.filter((entry) => entry.id !== exam.id));
       } else {
-        if (!db) throw new Error("Cloud storage is not configured.");
+        const firestore = db;
+        if (!firestore) throw new Error("Cloud storage is not configured.");
         await Promise.all(linkedRevisions.map((item) =>
-          deleteDoc(doc(db, "users", user.uid, "items", item.id)),
+          deleteDoc(doc(firestore, "users", user.uid, "items", item.id)),
         ));
-        await deleteDoc(doc(db, "users", user.uid, "exams", exam.id));
+        await deleteDoc(doc(firestore, "users", user.uid, "exams", exam.id));
       }
 
       setRevisionSelections((current) => {
