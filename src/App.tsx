@@ -956,16 +956,41 @@ export default function App() {
   }
 
   async function deleteExam(exam: Exam) {
-    if (!user || !window.confirm(`Delete “${exam.title}”?`)) return;
+    if (!user || !window.confirm(`Delete “${exam.title}” and all revisions scheduled for it?`)) return;
     try {
-      if (user.uid === "local-device") setExams((current) => current.filter((entry) => entry.id !== exam.id));
-      else {
+      // Remove every revision linked to this exam, including completed revisions,
+      // so no orphaned revision records remain after the exam is deleted.
+      const linkedRevisions = items.filter(
+        (item) => item.type === "revision" && item.examId === exam.id,
+      );
+
+      if (user.uid === "local-device") {
+        setItems((current) => current.filter(
+          (item) => !(item.type === "revision" && item.examId === exam.id),
+        ));
+        setExams((current) => current.filter((entry) => entry.id !== exam.id));
+      } else {
         if (!db) throw new Error("Cloud storage is not configured.");
+        await Promise.all(linkedRevisions.map((item) =>
+          deleteDoc(doc(db, "users", user.uid, "items", item.id)),
+        ));
         await deleteDoc(doc(db, "users", user.uid, "exams", exam.id));
       }
-      notify("Examination deleted.");
+
+      setRevisionSelections((current) => {
+        const next = { ...current };
+        delete next[exam.id];
+        return next;
+      });
+      setRevisionDates((current) => {
+        const next = { ...current };
+        delete next[exam.id];
+        return next;
+      });
+      if (revisionPicker?.examId === exam.id) setRevisionPicker(null);
+      notify(`Examination deleted along with ${linkedRevisions.length} linked revision(s).`);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not delete examination.");
+      notify(error instanceof Error ? error.message : "Could not delete examination and its revisions.");
     }
   }
 
