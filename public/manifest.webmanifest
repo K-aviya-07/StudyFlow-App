@@ -1,6 +1,7 @@
 {
   "name": "StudyFlow",
   "short_name": "StudyFlow",
+  "description": "Your personal study planner",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f7fb",
@@ -11,24 +12,6 @@
       "sizes": "256x256",
       "type": "image/webp",
       "purpose": "any"
-    },
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
     }
   ]
 }
