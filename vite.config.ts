@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg", "icon-192.png", "icon-512.png"],
+      includeAssets: ["studyflow-brand.webp"],
       manifest: {
         name: "StudyFlow",
         short_name: "StudyFlow",
@@ -17,9 +17,12 @@ export default defineConfig({
         display: "standalone",
         start_url: "/",
         icons: [
-          { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
-          { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+          {
+            src: "/studyflow-brand.webp",
+            sizes: "256x256",
+            type: "image/webp",
+            purpose: "any",
+          },
         ],
       },
     }),
