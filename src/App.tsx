@@ -429,6 +429,7 @@ export default function App() {
     .map((item) => item.subject?.trim())
     .filter((subject): subject is string => Boolean(subject)))];
   const todaysAdditionalTasks = todaysTimetableItems.filter((item) => item.notes === "Additional timetable task");
+  const todaysCompletedTasks = todaysTimetableItems.filter((item) => item.done === true).length;
   const scheduled = useMemo(
     () =>
       items
@@ -1269,7 +1270,7 @@ export default function App() {
           {page === "Overview" && <>
             <section className="welcome"><div><p className="eyebrow light">A LITTLE PROGRESS EVERY DAY</p><h1>Hi{profileName.trim() ? `, ${profileName.trim().split(/\s+/)[0]}` : ""}!</h1><p>Your next step is the one that matters.</p></div><div className="welcome-icon"><GraduationCap size={54} /></div></section>
             <div className="stats">
-              <Stat icon={CheckCircle2} label="Tasks completed" value={completedTasks.length} />
+              <Stat icon={CheckCircle2} label="Tasks completed today" value={`${todaysCompletedTasks}/${todaysTimetableItems.length}`} />
               <Stat icon={Clock3} label="Tasks pending" value={pendingTasksCount} />
               <Stat icon={CalendarDays} label="Today's activities" value={todaysTimetableItems.length} />
               <Stat icon={Target} label="Upcoming exams" value={upcomingExams.length} />
@@ -1718,7 +1719,7 @@ function PendingTree({ entries, emptyText }: {
   </>;
 }
 
-function Stat({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: number }) {
+function Stat({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: number | string }) {
   return <div className="stat-card"><div className="stat-icon"><Icon size={19} /></div><div><strong>{value}</strong><small>{label}</small></div></div>;
 }
 function Panel({ title, children, action, actionText }: { title: string; children: React.ReactNode; action?: () => void; actionText?: string }) {
