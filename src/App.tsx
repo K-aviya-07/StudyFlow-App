@@ -178,6 +178,7 @@ export default function App() {
   const [examSubjectDrafts, setExamSubjectDrafts] = useState<Record<string, ExamSubjectDraft>>({});
   const [examPickerSubject, setExamPickerSubject] = useState<string | null>(null);
   const [revisionDates, setRevisionDates] = useState<Record<string, string>>({});
+  const [revisionTimes, setRevisionTimes] = useState<Record<string, string>>({});
   const [revisionSelections, setRevisionSelections] = useState<Record<string, Record<string, string[]>>>({});
   const [revisionPicker, setRevisionPicker] = useState<{ examId: string; subject: string } | null>(null);
   const [subjectTopicsPicker, setSubjectTopicsPicker] = useState<string | null>(null);
@@ -750,6 +751,7 @@ export default function App() {
   async function scheduleExamRevisions(exam: Exam) {
     const selectedBySubject = revisionSelections[exam.id] || {};
     const revisionDate = revisionDates[exam.id] || today();
+    const revisionTime = revisionTimes[exam.id] || "18:00";
     const chosen = getExamSubjects(exam).flatMap((entry) =>
       (selectedBySubject[entry.subject] || []).map((topicId) => ({ entry, topicId })),
     );
@@ -770,6 +772,7 @@ export default function App() {
           examTitle: exam.title,
           examDate: entry.date || exam.date,
           date: revisionDate,
+          startTime: revisionTime,
           duration: Number(topic.duration) || 45,
           done: false,
           createdAt: Date.now(),
@@ -1405,7 +1408,7 @@ export default function App() {
                     <div className="exam-details"><b>{exam.title}</b><small>{examSubjects.length} subject(s) · Exam schedule</small></div>
                   </div>
                   <div className="form-grid">
-                    <Field label="Revision date"><input type="date" min={today()} value={revisionDates[exam.id] || today()} onChange={(event) => setRevisionDates((current) => ({ ...current, [exam.id]: event.target.value }))} /></Field>
+                    <Field label="Revision date"><input type="date" min={today()} value={revisionDates[exam.id] || today()} onChange={(event) => setRevisionDates((current) => ({ ...current, [exam.id]: event.target.value }))} /></Field><Field label="Revision reminder time"><input type="time" value={revisionTimes[exam.id] || "18:00"} onChange={(event) => setRevisionTimes((current) => ({ ...current, [exam.id]: event.target.value }))} /></Field>
                   </div>
                   {examSubjects.map((entry) => {
                     const examTopics = entry.topicIds.map((id) => topicMap.get(id)).filter((topic): topic is StudyItem => Boolean(topic));
