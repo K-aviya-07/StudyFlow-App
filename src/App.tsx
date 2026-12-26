@@ -927,11 +927,29 @@ export default function App() {
     };
     try {
       if (!user) throw new Error("Sign in or continue offline first.");
+      let savedExamId: string;
       if (user.uid === "local-device") {
-        setExams((current) => [{ ...exam, id: crypto.randomUUID() }, ...current]);
+        savedExamId = crypto.randomUUID();
+        setExams((current) => [{ ...exam, id: savedExamId }, ...current]);
       } else {
         if (!db) throw new Error("Cloud storage is not configured.");
-        await addDoc(collection(db, "users", user.uid, "exams"), exam);
+        const savedExam = await addDoc(collection(db, "users", user.uid, "exams"), exam);
+        savedExamId = savedExam.id;
+      }
+      // Store one timed reminder record for each exam subject. The server scheduler
+      // already processes timed study items, so these also work while the app is closed.
+      for (const entry of examSubjects) {
+        await addItem({
+          type: "study",
+          title: exam.title.trim(),
+          subject: entry.subject,
+          date: entry.date,
+          startTime: entry.time,
+          examId: savedExamId,
+          notes: "Exam reminder",
+          done: false,
+          createdAt: Date.now(),
+        });
       }
       setExamTitle("");
       setExamSubjectDrafts({});
@@ -964,12 +982,12 @@ export default function App() {
       // Remove every revision linked to this exam, including completed revisions,
       // so no orphaned revision records remain after the exam is deleted.
       const linkedRevisions = items.filter(
-        (item) => item.type === "revision" && item.examId === exam.id,
+        (item) => (item.type === "revision" || item.notes === "Exam reminder") && item.examId === exam.id,
       );
 
       if (user.uid === "local-device") {
         setItems((current) => current.filter(
-          (item) => !(item.type === "revision" && item.examId === exam.id),
+          (item) => !((item.type === "revision" || item.notes === "Exam reminder") && item.examId === exam.id),
         ));
         setExams((current) => current.filter((entry) => entry.id !== exam.id));
       } else {
@@ -1014,6 +1032,15 @@ export default function App() {
     };
     try {
       setExams((current) => current.map((entry) => entry.id === exam.id ? { ...entry, ...data } : entry));
+      const reminderItems = items.filter((item) => item.notes === "Exam reminder" && item.examId === exam.id);
+      for (const subjectEntry of examSubjects) {
+        const existingReminder = reminderItems.find((item) => item.subject === subjectEntry.subject);
+        if (existingReminder) {
+          await updateItem(existingReminder.id, { title: currentExam.title, date: subjectEntry.date, startTime: subjectEntry.time });
+        } else {
+          await addItem({ type: "study", title: currentExam.title, subject: subjectEntry.subject, date: subjectEntry.date, startTime: subjectEntry.time, examId: exam.id, notes: "Exam reminder", done: false, createdAt: Date.now() });
+        }
+      }
       if (user.uid !== "local-device") {
         if (!db) throw new Error("Cloud storage is not configured.");
         await updateDoc(doc(db, "users", user.uid, "exams", exam.id), data);
