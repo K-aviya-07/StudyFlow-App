@@ -397,7 +397,6 @@ export default function App() {
   const semesterLabel = `Semester ${currentSemester}`;
   const semesterSubjects = subjects.filter((subject) => subject.semester === semesterLabel);
   const topics = items.filter((item) => item.type === "topic");
-  const studyTasks = items.filter((item) => ["study", "revision"].includes(item.type));
   const upcomingExams = [...exams].filter((exam) => exam.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
   const allExams = [...exams].sort((a, b) => a.date.localeCompare(b.date));
   const upcomingRevisions = items
