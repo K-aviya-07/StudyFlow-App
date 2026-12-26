@@ -1180,7 +1180,7 @@ export default function App() {
       }
       await setDoc(
         doc(db, "users", user.uid, "pushTokens", encodeURIComponent(token)),
-        { token, updatedAt: Date.now(), userAgent: navigator.userAgent },
+        { token, updatedAt: Date.now(), userAgent: navigator.userAgent, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata' },
         { merge: true },
       );
       notify("Push notifications enabled on this device. Background reminders need the StudyFlow push scheduler to be configured.");
