@@ -199,7 +199,7 @@ export default function App() {
 
   const notify = (message: string) => {
     setToast(message);
-    window.setTimeout(() => setToast(""), 3000);
+    window.setTimeout(() => setToast(""), 8000);
   };
 
   useEffect(() => {
@@ -1145,6 +1145,7 @@ export default function App() {
   }
 
   async function requestReminders() {
+    notify("Checking notification setup…");
     if (typeof Notification === "undefined") {
       notify("Notifications are not supported in this browser.");
       return;
@@ -1165,10 +1166,12 @@ export default function App() {
         notify("Push notifications are not supported by this browser.");
         return;
       }
+      notify("Registering this browser for push notifications…");
       const serviceWorkerRegistration = await navigator.serviceWorker.register(
         "/firebase-cloud-messaging-push-scope/firebase-messaging-sw.js",
         { scope: "/firebase-cloud-messaging-push-scope/" },
       );
+      notify("Requesting a secure Firebase device token…");
       const messaging = getMessaging();
       const token = await getToken(messaging, {
         vapidKey: "BBcu8DNblm_8eVvuYm29O9FV1_m7_upJ97aBeMzrunNFvD9WK973_cHF9slejVVFsaNBZ9FnNskJFRH0aTpJh80",
@@ -1178,12 +1181,13 @@ export default function App() {
         notify("Could not register this device for push notifications.");
         return;
       }
+      notify("Saving this device to your StudyFlow account…");
       await setDoc(
         doc(db, "users", user.uid, "pushTokens", encodeURIComponent(token)),
         { token, updatedAt: Date.now(), userAgent: navigator.userAgent, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata' },
         { merge: true },
       );
-      notify("Push notifications enabled on this device. Background reminders need the StudyFlow push scheduler to be configured.");
+      notify("Device registered successfully. Next, test a scheduled reminder with StudyFlow closed.");
     } catch (error) {
       console.error("Push notification setup failed", error);
       notify(error instanceof Error ? error.message : "Could not enable push notifications.");
