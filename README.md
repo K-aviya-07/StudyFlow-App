@@ -1,12 +1,14 @@
 <div align="center">
 
-![StudyFlow](https://capsule-render.vercel.app/api?type=waving&color=0:4f46e5,50:7c3aed,100:db2777&height=220&section=header&text=StudyFlow&fontSize=58&fontColor=ffffff&fontAlignY=36&desc=Plan%20smarter.%20Study%20consistently.%20See%20your%20progress.&descAlignY=58&descSize=16)
+<img src="public/icon-192.png" width="104" alt="StudyFlow app icon" />
 
-### Your study routine, organized in one place.
+# StudyFlow
 
-A responsive study planner to organize subjects and syllabuses, build timetables, log completed learning, prepare for exams, schedule revisions, and understand your progress.
+### Plan smarter. Study consistently. See your progress.
 
-[**🚀 Open StudyFlow**](https://studyflow-app-three.vercel.app) · [**View repository**](https://github.com/K-aviya-07/StudyFlow-App)
+A personal study workspace to organize subjects and syllabuses, plan study sessions, record completed learning, prepare for exams and keep revisions on track.
+
+[**Open StudyFlow**](https://studyflow-app-three.vercel.app) · [**Explore the repository**](https://github.com/K-aviya-07/StudyFlow-App)
 
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -16,67 +18,64 @@ A responsive study planner to organize subjects and syllabuses, build timetables
 
 </div>
 
+![StudyFlow product showcase — designed illustration, not a live application screenshot](docs/images/readme-showcase.svg)
+
+<p align="center"><sub>StudyFlow feature illustration. The app icon above is the actual icon asset from this repository.</sub></p>
+
 ---
 
-## 🌟 Features
+## 🌟 Your study toolkit
 
-| Workspace | What it offers |
+| Workspace | What it helps you do |
 | --- | --- |
-| Overview | Daily focus, tasks, study activity, and upcoming revisions. |
-| Subjects & syllabus | Organize subjects into units and topics and track completion. |
-| Syllabus import | Extract text from PDFs and images with PDF processing and OCR; review before importing. |
-| Learning Log | Record completed topics, dates, notes, and study duration. |
-| Timetable | Generate a study plan and track scheduled sessions. |
-| Pending work | Review incomplete learning, additional tasks, exams, and revisions. |
-| Exams & revisions | Maintain an exam calendar and schedule revision sessions. |
-| Analytics | Understand subject and syllabus progress. |
-| Reminders | Scheduled push reminders on supported browsers and devices. |
+| **Overview** | See today's focus, study activity, upcoming exams and revision plans. |
+| **Subjects & syllabus** | Organize subjects into units and topics and follow completion progress. |
+| **Syllabus import** | Extract syllabus text from PDFs and images using PDF processing and OCR. |
+| **Learning Log** | Record completed topics, dates, notes and study duration. |
+| **Timetable** | Generate a study plan and track scheduled sessions. |
+| **Pending** | Review incomplete learning, additional tasks, exams and revisions. |
+| **Exams & revisions** | Maintain exam details and plan revision sessions. |
+| **Analytics** | Understand subject and syllabus progress. |
+| **Reminders** | Receive scheduled push reminders on supported browsers and devices. |
 
-## 🧭 Study workflow
+## 🧭 A simple study cycle
 
-```mermaid
-flowchart TD
- A[Add subjects and syllabus] --> B[Plan a timetable]
- B --> C[Study a scheduled topic]
- C --> D[Record it in Learning Log]
- D --> E[Track syllabus progress]
- E --> F[Prepare for exams and revisions]
- F --> G[Review Analytics]
-```
+1. Add your subjects and syllabus.
+2. Plan study sessions with the timetable.
+3. Complete a topic and record it in the Learning Log.
+4. Follow syllabus completion and pending work.
+5. Prepare for exams and schedule revisions.
+6. Review your progress in Analytics.
 
 ## ☁️ Account and cross-device data
 
 StudyFlow uses **Firebase Authentication** and **Cloud Firestore**.
 
-1. Create an account or sign in.
-2. Sign in with the same account on your phone and laptop.
-3. Access cloud-saved study data associated with that account.
+- Sign in with your account on each device to access account-linked cloud data.
+- User records are organized under the `users/{uid}` Firestore path.
+- The repository includes owner-scoped rules in `firestore.rules`.
 
-Records are stored under each account's `users/{uid}` Firestore path. The repository includes owner-scoped rules in `firestore.rules`; publish and maintain these rules in Firebase.
-
-**Local mode:** Without a signed-in cloud account, data may be stored in that browser's local storage and will not automatically sync to other devices.
+Without a signed-in cloud account, local browser data may remain on that device and will not automatically sync to another device. Configure and publish the Firebase rules for your environment.
 
 ## 🔔 Scheduled reminders
 
-The reminder system uses **Firebase Cloud Messaging (FCM)** and a **Cloudflare Worker scheduler**.
+The reminder flow uses **Firebase Cloud Messaging (FCM)** and a **Cloudflare Worker scheduler**.
 
 1. Sign in using a supported browser.
 2. Open **Settings → Reminders**.
 3. Enable reminders and allow notification permission.
-4. Keep notifications enabled for the site in browser and operating-system settings.
+4. Keep site notifications enabled in browser and operating-system settings.
 
-The app registers a browser push token. The scheduled Worker checks Firestore for due, incomplete supported study, learning, and revision items and sends notifications through FCM.
+Delivery also depends on valid push-token registration, correct schedule data, and working Firebase and Cloudflare configuration. Test a scheduled reminder with the app closed; setup alone does not guarantee delivery on every device.
 
-> Delivery depends on device/browser support, notification permission, a valid push token, correct schedule data, and working Firebase and Cloudflare configuration. Background restrictions may affect delivery. Test a real scheduled reminder with the app closed; deployment or token registration alone does not confirm delivery.
-
-## 🧰 Tech stack
+## 🧰 Technology
 
 - **Frontend:** React 18, TypeScript, Vite
-- **UI:** project styles, Lucide React
+- **UI:** Lucide React and project styles
 - **Authentication & database:** Firebase Authentication, Cloud Firestore
 - **Syllabus processing:** PDF.js, Tesseract.js OCR
-- **Installability:** Vite PWA plugin, web app manifest, service worker
-- **Push notifications:** Firebase Cloud Messaging, Cloudflare Worker
+- **Installability:** Vite PWA plugin, web app manifest and service worker
+- **Push notifications:** Firebase Cloud Messaging and Cloudflare Worker
 
 ## 🚀 Run locally
 
@@ -102,7 +101,7 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=
 VITE_FIREBASE_APP_ID=
 ```
 
-Firebase web configuration is client-side configuration, not an Admin credential. Never put service-account keys or private server secrets in frontend code.
+Never place Firebase Admin service-account credentials or other private server secrets in frontend code.
 
 ## 🧪 Quality checks
 
@@ -113,14 +112,21 @@ npm run build
 npm run preview
 ```
 
-- `npm test` — planner and syllabus tests
-- `npm run typecheck` — TypeScript checks
-- `npm run build` — production build
-- `npm run preview` — preview the production build
+## 📁 Project structure
 
-## 🔐 Deployment checklist
-
-For a new environment, configure Firebase Authentication, Firestore and its security rules, authorized domains, Firebase messaging, and the Cloudflare Worker secrets/database/scheduled trigger. Then deploy the frontend and test sign-in, cross-device data access, and real push delivery.
+```text
+.
+├── public/                 # App icons, PWA manifest and service worker
+├── src/
+│   ├── App.tsx             # Main application
+│   ├── planner.ts          # Study planning logic
+│   ├── syllabus.ts         # Syllabus parsing
+│   ├── firebase.ts         # Firebase setup
+│   └── *.css               # Application styles
+├── tests/                  # Planner and syllabus tests
+├── firestore.rules
+└── README.md
+```
 
 ## 👩‍💻 Author
 
