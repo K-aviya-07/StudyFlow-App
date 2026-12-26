@@ -37,6 +37,7 @@ import {
   X,
 } from "lucide-react";
 import { auth, authPersistenceReady, configured, db } from "./firebase";
+import { getMessaging, getToken, isSupported } from "firebase/messaging";
 import { createSequentialStudyPlan, getUnscheduledLearningLogs } from "./planner";
 import { parseSyllabusText } from "./syllabus";
 
@@ -1146,11 +1147,44 @@ export default function App() {
       notify("Notifications are not supported in this browser.");
       return;
     }
+    if (!user || user.uid === "local-device" || !db) {
+      notify("Sign in with your cloud account to enable notifications across devices.");
+      return;
+    }
     try {
-      const permission = await Notification.requestPermission();
-      notify(permission === "granted" ? "Reminders are enabled while StudyFlow is open." : "Notification permission was not granted.");
+      const permission = Notification.permission === "granted"
+        ? "granted"
+        : await Notification.requestPermission();
+      if (permission !== "granted") {
+        notify("Notification permission was not granted. Check your browser settings.");
+        return;
+      }
+      if (!(await isSupported())) {
+        notify("Push notifications are not supported by this browser.");
+        return;
+      }
+      const serviceWorkerRegistration = await navigator.serviceWorker.register(
+        "/firebase-messaging-sw.js",
+        { scope: "/firebase-cloud-messaging-push-scope" },
+      );
+      const messaging = getMessaging();
+      const token = await getToken(messaging, {
+        vapidKey: "BBcu8DNblm_8eVvuYm29O9FV1_m7_upJ97aBeMzrunNFvD9WK973_cHF9slejVVFsaNBZ9FnNskJFRH0aTpJh80",
+        serviceWorkerRegistration,
+      });
+      if (!token) {
+        notify("Could not register this device for push notifications.");
+        return;
+      }
+      await setDoc(
+        doc(db, "users", user.uid, "pushTokens", encodeURIComponent(token)),
+        { token, updatedAt: Date.now(), userAgent: navigator.userAgent },
+        { merge: true },
+      );
+      notify("Push notifications enabled on this device. Background reminders need the StudyFlow push scheduler to be configured.");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not request notification permission.");
+      console.error("Push notification setup failed", error);
+      notify(error instanceof Error ? error.message : "Could not enable push notifications.");
     }
   }
 
@@ -1498,8 +1532,8 @@ export default function App() {
               </div>
             </Panel>
             <Panel title="Reminders">
-              <p className="small-text">Receive browser notifications for scheduled study and revision sessions. Reminders are checked while StudyFlow is open.</p>
-              <div className="settings-reminder-row"><div><b>Browser notifications</b><small>{typeof Notification === "undefined" ? "Not supported in this browser" : Notification.permission === "granted" ? "Enabled" : Notification.permission === "denied" ? "Blocked in browser settings" : "Not enabled yet"}</small></div><button type="button" className="primary" disabled={typeof Notification === "undefined" || Notification.permission === "denied"} onClick={() => void requestReminders()}>{typeof Notification !== "undefined" && Notification.permission === "granted" ? "Check permission" : "Enable reminders"}</button></div>
+              <p className="small-text">Register this device for push notifications. Once a secure server-side reminder scheduler is connected, notifications can arrive even when StudyFlow is closed.</p>
+              <div className="settings-reminder-row"><div><b>Browser notifications</b><small>{typeof Notification === "undefined" ? "Not supported in this browser" : Notification.permission === "granted" ? "Browser permission granted · device registration available" : Notification.permission === "denied" ? "Blocked in browser settings" : "Not enabled yet"}</small></div><button type="button" className="primary" disabled={typeof Notification === "undefined" || Notification.permission === "denied"} onClick={() => void requestReminders()}>{typeof Notification !== "undefined" && Notification.permission === "granted" ? "Check permission" : "Enable reminders"}</button></div>
             </Panel>
           </>}
           {page === "Analytics" && <>
