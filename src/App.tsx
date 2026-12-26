@@ -1185,11 +1185,15 @@ export default function App() {
       return;
     }
     try {
+      if (Notification.permission === "denied") {
+        notify("Notifications are blocked for StudyFlow. In Chrome, open Settings → Privacy and security → Site settings → Notifications, allow studyflow-app-three.vercel.app, then reopen the installed app and tap Enable reminders.");
+        return;
+      }
       const permission = Notification.permission === "granted"
         ? "granted"
         : await Notification.requestPermission();
       if (permission !== "granted") {
-        notify("Notification permission was not granted. Check your browser settings.");
+        notify("Allow notifications in the permission prompt to enable reminders. If no prompt appears, check Chrome site settings for StudyFlow.");
         return;
       }
       if (!(await isSupported())) {
@@ -1569,7 +1573,7 @@ export default function App() {
             </Panel>
             <Panel title="Reminders">
               <p className="small-text">Register this device for push notifications. Once a secure server-side reminder scheduler is connected, notifications can arrive even when StudyFlow is closed.</p>
-              <div className="settings-reminder-row"><div><b>Browser notifications</b><small>{typeof Notification === "undefined" ? "Not supported in this browser" : Notification.permission === "granted" ? "Browser permission granted · device registration available" : Notification.permission === "denied" ? "Blocked in browser settings" : "Not enabled yet"}</small></div><button type="button" className="primary" disabled={typeof Notification === "undefined" || Notification.permission === "denied"} onClick={() => void requestReminders()}>{typeof Notification !== "undefined" && Notification.permission === "granted" ? "Check permission" : "Enable reminders"}</button></div>
+              <div className="settings-reminder-row"><div><b>Browser notifications</b><small>{typeof Notification === "undefined" ? "Not supported in this browser" : Notification.permission === "granted" ? "Browser permission granted · device registration available" : Notification.permission === "denied" ? "Blocked in browser settings" : "Not enabled yet"}</small></div><button type="button" className="primary" disabled={typeof Notification === "undefined"} onClick={() => void requestReminders()}>{typeof Notification !== "undefined" && Notification.permission === "granted" ? "Check permission" : typeof Notification !== "undefined" && Notification.permission === "denied" ? "Show how to unblock" : "Enable reminders"}</button></div>
             </Panel>
           </>}
           {page === "Analytics" && <>
