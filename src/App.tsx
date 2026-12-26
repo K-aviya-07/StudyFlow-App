@@ -362,7 +362,7 @@ export default function App() {
     const checkReminders = () => {
       const now = Date.now();
       items
-        .filter((item) => !item.done && item.date && item.startTime && ["study", "revision"].includes(item.type))
+        .filter((item) => !item.done && item.date && item.startTime && ["study", "learning", "revision"].includes(item.type))
         .forEach((item) => {
           const reminderAt = new Date(`${item.date}T${item.startTime}:00`).getTime();
           const key = `studyflow-notified-${user.uid}-${item.id}`;
