@@ -1164,7 +1164,7 @@ export default function App() {
         return;
       }
       const serviceWorkerRegistration = await navigator.serviceWorker.register(
-        "/firebase-messaging-sw.js",
+        "/firebase-cloud-messaging-push-scope/firebase-messaging-sw.js",
         { scope: "/firebase-cloud-messaging-push-scope" },
       );
       const messaging = getMessaging();
