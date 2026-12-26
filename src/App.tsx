@@ -1241,8 +1241,8 @@ export default function App() {
   }
 
   const subjectsWithTopics = subjects.filter((entry) => topics.some((topic) => topic.subject === entry.title));
-  const totalTopicMinutes = items
-    .filter((item) => ["study", "learning", "revision"].includes(item.type) && item.done)
+  const todaysStudyMinutes = items
+    .filter((item) => ["study", "learning", "revision"].includes(item.type) && item.done && item.date === today())
     .reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
   const reviewingDraft = subjectDrafts.find((draft) => draft.id === reviewingDraftId);
   const syllabusReview = parseSyllabusText(reviewingDraft?.preview || "");
@@ -1305,7 +1305,7 @@ export default function App() {
               })}
               {!subjectsWithTopics.length && <Empty text="Add subjects and topics to see progress." />}
             </Panel>
-            <div className="stats"><Stat icon={Clock3} label="Study minutes completed" value={totalTopicMinutes} /><Stat icon={Repeat2} label="Revisions completed" value={items.filter((item) => item.type === "revision" && item.done).length} /></div>
+            <div className="stats"><Stat icon={Clock3} label="Study minutes today" value={todaysStudyMinutes} /><Stat icon={Repeat2} label="Revisions completed" value={items.filter((item) => item.type === "revision" && item.done).length} /></div>
           </>}
 
           {page === "Subjects" && <>
