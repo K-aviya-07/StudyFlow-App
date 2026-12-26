@@ -422,9 +422,6 @@ export default function App() {
   const totalTopicMinutes = items
     .filter((item) => ["study", "learning", "revision"].includes(item.type) && item.done)
     .reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
-  const todaysStudyMinutes = items
-    .filter((item) => ["study", "learning", "revision"].includes(item.type) && item.done && item.date === today())
-    .reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
   const todaysTimetableItems = items.filter((item) =>
     item.date === today() && Boolean(item.startTime) && ["study", "learning"].includes(item.type),
   );
